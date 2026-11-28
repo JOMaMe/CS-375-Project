@@ -215,7 +215,7 @@ async function createMapGrid(host, mapState) {
     app.stage.addChild(selectionOutline);
     app.stage.eventMode = "static";
 
-    function updateMap(gameState) {
+    function getMapState(gameState) {
       const map = gameState?.public?.map ?? gameState?.map;
       if (!map || !Array.isArray(map.discovered) || !Array.isArray(map.frontier)) {
         throw new Error("Game state must include public map discovery and frontier data.");
@@ -223,33 +223,57 @@ async function createMapGrid(host, mapState) {
       if (map.dimensions?.width !== columns || map.dimensions?.height !== rows) {
         throw new Error("Game state map dimensions do not match the rendered map.");
       }
+      return map;
+    }
 
-      function getTile(position) {
-        if (!Number.isInteger(position?.row) || !Number.isInteger(position?.column)) {
-          throw new Error("Map positions must have integer row and column values.");
-        }
-        const tile = tileByPosition.get(`${position.row},${position.column}`);
-        if (!tile) {
-          throw new Error("Map position is outside the rendered map dimensions.");
-        }
-        return tile;
+    function getTile(position) {
+      if (!Number.isInteger(position?.row) || !Number.isInteger(position?.column)) {
+        throw new Error("Map positions must have integer row and column values.");
       }
+      const tile = tileByPosition.get(`${position.row},${position.column}`);
+      if (!tile) {
+        throw new Error("Map position is outside the rendered map dimensions.");
+      }
+      return tile;
+    }
 
-      for (const { tile } of tiles) {
-        tileColors.set(tile, 0x000000);
-      }
-      for (const position of map.frontier) {
-        tileColors.set(getTile(position), 0xadd8e6);
-      }
-      for (const position of map.discovered) {
-        tileColors.set(getTile(position), 0x0000ff);
-      }
-      for (const { tile } of tiles) {
+    function updateMapTiles(gameState, positions) {
+      const map = getMapState(gameState);
+      const discovered = new Set(
+        map.discovered.map((position) => {
+          getTile(position);
+          return `${position.row},${position.column}`;
+        })
+      );
+      const frontier = new Set(
+        map.frontier.map((position) => {
+          getTile(position);
+          return `${position.row},${position.column}`;
+        })
+      );
+
+      for (const position of positions) {
+        const key = `${position.row},${position.column}`;
+        const tile = getTile(position);
+        const color = discovered.has(key)
+          ? 0x0000ff
+          : frontier.has(key)
+            ? 0xadd8e6
+            : 0x000000;
+        tileColors.set(tile, color);
         updateTileTint(tile);
       }
     }
 
+    function updateMap(gameState) {
+      updateMapTiles(
+        gameState,
+        tiles.map(({ row, column }) => ({ row, column }))
+      );
+    }
+
     app.updateMap = updateMap;
+    app.updateMapTiles = updateMapTiles;
 
     app.canvas.setAttribute("role", "img");
     app.canvas.setAttribute("aria-label", `Dungeon map with ${rows} rows and ${columns} columns.`);
