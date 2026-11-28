@@ -9,6 +9,7 @@ let id = "";
 let hasJoinedRoom = false;
 let scenePromise;
 let mapPromise;
+let prevGameState = null;
 
 roomCodeElement.textContent = roomCode ? roomCode.toUpperCase() : "";
 
@@ -69,6 +70,8 @@ function connect() {
       renderPlayers(message.players);
     } else if (message.type === "game-started") {
       startGame(message.gameState);
+    } else if (message.type === "server-update") {
+      update(message.gameState);
     } else if (message.type === "error") {
       serverError = message.message;
       connectionStatus.textContent = serverError;
@@ -159,6 +162,12 @@ function startGame(gameState) {
       sceneStatus.textContent = "Could not load the scene. Refresh to try again.";
     });
   }
+
+  prevGameState = gameState;
+}
+
+function update(gameState) {
+
 }
 
 startButton.addEventListener("click", () => {
