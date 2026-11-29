@@ -9,6 +9,7 @@ let id = "";
 let hasJoinedRoom = false;
 let scenePromise;
 let mapPromise;
+let prevGameState = null;
 
 roomCodeElement.textContent = roomCode ? roomCode.toUpperCase() : "";
 
@@ -69,6 +70,8 @@ function connect() {
       renderPlayers(message.players);
     } else if (message.type === "game-started") {
       startGame(message.gameState);
+    } else if (message.type === "server-update") {
+      update(message.gameState);
     } else if (message.type === "error") {
       serverError = message.message;
       connectionStatus.textContent = serverError;
@@ -159,6 +162,52 @@ function startGame(gameState) {
       sceneStatus.textContent = "Could not load the scene. Refresh to try again.";
     });
   }
+
+  prevGameState = gameState;
+}
+
+function update(gameState) {
+  const previousMap = prevGameState.map;
+  const nextMap = gameState.map;
+  if (nextMap !== previousMap) {
+    const positionKey = ({ row, column }) => `${row},${column}`;
+    const previousDiscovered = new Set(previousMap.discovered.map(positionKey));
+    const previousFrontier = new Set(previousMap.frontier.map(positionKey));
+    const nextDiscovered = new Set(nextMap.discovered.map(positionKey));
+    const nextFrontier = new Set(nextMap.frontier.map(positionKey));
+    const changedPositions = new Map();
+
+    for (const position of nextMap.discovered) {
+      if (!previousDiscovered.has(positionKey(position))) {
+        changedPositions.set(positionKey(position), position);
+      }
+    }
+    for (const position of nextMap.frontier) {
+      if (!previousFrontier.has(positionKey(position))) {
+        changedPositions.set(positionKey(position), position);
+      }
+    }
+    for (const position of previousMap.frontier) {
+      if (!nextFrontier.has(positionKey(position))) {
+        changedPositions.set(positionKey(position), position);
+      }
+    }
+
+    if (changedPositions.size > 0) {
+      mapPromise
+        .then((mapScene) => mapScene.updateMapTiles(gameState, [...changedPositions.values()]))
+        .catch((error) => {
+          console.error("Could not update the game map:", error);
+        });
+    }
+  }
+
+  if (gameState.characters !== prevGameState.characters) {
+  }
+  if (gameState.enemies !== prevGameState.enemies) {
+  }
+
+  prevGameState = gameState;
 }
 
 startButton.addEventListener("click", () => {

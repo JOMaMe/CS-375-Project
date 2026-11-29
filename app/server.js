@@ -357,6 +357,24 @@ function broadcastPlayers(roomCode) {
   }
 }
 
+function broadcastServerUpdate(roomCode) {
+  const room = rooms.get(roomCode);
+  if (!room) {
+    return;
+  }
+
+  const message = JSON.stringify({
+    type: "server-update",
+    gameState: room.gameState.public
+  });
+
+  for (const client of wss.clients) {
+    if (client.roomCode === roomCode && client.readyState === WebSocket.OPEN) {
+      client.send(message);
+    }
+  }
+}
+
 function reserveDisconnectedPlayer(socket) {
   const room = rooms.get(socket.roomCode);
   if (!room) {
