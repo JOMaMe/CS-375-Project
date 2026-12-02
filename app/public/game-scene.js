@@ -1,4 +1,4 @@
-// This first scene reuses the two placeholder characters from room.html.
+// This scene shows the four playable characters (Knight, Cleric, Rogue, Wizard).
 // Selection is local UI state; it does not send a combat action.
 async function createGameScene(host, statusElement, selectionElement) {
   const { Application, Assets, Container, Sprite, Graphics, Rectangle } = PIXI;
@@ -19,10 +19,24 @@ async function createGameScene(host, statusElement, selectionElement) {
       resolution: Math.min(window.devicePixelRatio || 1, 2)
     });
 
+    // The four playable classes. PNGs are exported from the .aseprite sources
+    // (browsers cannot read .aseprite files directly).
+    const playableCharacters = [
+      { name: "Knight", url: "assets/Knight.png" },
+      { name: "Cleric", url: "assets/Cleric.png" },
+      { name: "Rogue", url: "assets/Rogue.png" },
+      { name: "Wizard", url: "assets/Wizard.png" }
+    ];
+
     const textures = await Assets.load([
       "assets/background.jpg",
-      "assets/Peter_Griffin.webp"
+      ...playableCharacters.map(character => character.url)
     ]);
+
+    // Pixel art: use nearest-neighbor sampling so scaling keeps hard edges.
+    for (const { url } of playableCharacters) {
+      textures[url].source.scaleMode = "nearest";
+    }
 
     // All positions use this logical scene size, regardless of window size.
     const sceneWidth = 800;
@@ -61,11 +75,13 @@ async function createGameScene(host, statusElement, selectionElement) {
     let selectedIndex = null;
     const characters = [];
 
-    function addCharacterSprite(texture, x, y = 300) {
+    function addCharacterSprite(texture, x, y = 300, name = `Character ${characters.length + 1}`) {
       const index = characters.length;
       const sprite = new Sprite(texture);
+      sprite.label = name;
       sprite.anchor.set(0.5, 1);
-      sprite.scale.set(100 / sprite.texture.height);
+      // Whole-number scale keeps pixel art sharp (96px sprites -> 192px tall).
+      sprite.scale.set(Math.max(1, Math.round(192 / sprite.texture.height)));
       sprite.position.set(x, y);
       sprite.eventMode = "static";
       sprite.cursor = "pointer";
@@ -94,13 +110,18 @@ async function createGameScene(host, statusElement, selectionElement) {
       const selected = characters[index];
       selectionRing.position.set(selected.x, selected.y);
       selectionRing.visible = true;
-      selectionElement.textContent = `Character ${index + 1} selected (preview).`;
+      selectionElement.textContent = `${selected.label} selected (preview).`;
     }
 
-    [100, 400].forEach(x => addCharacterSprite(textures["assets/Peter_Griffin.webp"], x));
-    app.addCharacterSprite = async (imageUrl, x, y = 300) => {
+    // Spread the party evenly across the scene, standing on the same ground line.
+    const spacing = sceneWidth / (playableCharacters.length + 1);
+    playableCharacters.forEach(({ name, url }, i) => {
+      addCharacterSprite(textures[url], spacing * (i + 1), 380, name);
+    });
+    app.addCharacterSprite = async (imageUrl, x, y = 300, name) => {
       const texture = await Assets.load(imageUrl);
-      return addCharacterSprite(texture, x, y);
+      texture.source.scaleMode = "nearest";
+      return addCharacterSprite(texture, x, y, name);
     };
 
     // HTML buttons provide the same selection with keyboard navigation.
