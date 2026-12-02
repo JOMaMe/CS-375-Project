@@ -148,8 +148,6 @@ function startGame(gameState) {
     mapElement.textContent = "Could not update the map.";
   });
 
-  // Initialize after revealing the scene so its container has a size.
-  // Cache the promise so reconnects cannot create another canvas.
   if (!scenePromise) {
     const sceneStatus = document.getElementById("scene-status");
     sceneStatus.textContent = "Loading scene...";
@@ -167,10 +165,9 @@ function startGame(gameState) {
   prevGameState = gameState;
 }
 
-// Party strip + turn banner. The scene loads asynchronously, so wait for it.
 function renderTurn(gameState) {
   scenePromise?.then((scene) => {
-    if (!scene) return; // scene failed to load; error already shown
+    if (!scene) return;
     scene.renderParty(gameState.characters, gameState.turn, id);
   });
 
@@ -224,8 +221,6 @@ function update(gameState) {
     }
   }
 
-  // Every server update is a fresh object, so just re-render; renderParty
-  // reuses sprites, so this never creates duplicates.
   renderTurn(gameState);
 
   prevGameState = gameState;

@@ -11,7 +11,6 @@ function initializeGame(roomState) {
     startExploration(roomState);
 }
 
-// Shuffle the four classes and hand them out in slot order (slots can have gaps).
 function assignCharacters(roomState) {
     const classNames = [...CLASS_NAMES];
     shuffle(classNames);
@@ -22,7 +21,6 @@ function assignCharacters(roomState) {
     });
 }
 
-// The imposter id lives ONLY in private state; it must never reach clients.
 function chooseImposter(roomState) {
     const characters = roomState.gameState.public.characters;
     const pick = characters[Math.floor(Math.random() * characters.length)];
@@ -32,7 +30,6 @@ function chooseImposter(roomState) {
 function startExploration(roomState) {
     const { public: pub, private: priv } = roomState.gameState;
     pub.phase = "explore";
-    // Copy the position: sharing the dungeon's object would let a later mutation change both.
     pub.map.current = { ...priv.dungeon.startRoom.position };
     pub.turn = {
         order: pub.characters.map((character) => character.playerId),
@@ -54,11 +51,10 @@ function generateDungeon(roomState) {
     roomState.gameState.public.map.frontier.push(...dungeon.startRoom.neighbors.map(neighbor => neighbor.position));
 }
 
-// Self-test: node app/scripts/game-engine/game-engine.js
 if (require.main === module) {
     const room = new RoomState();
     room.players.set(1, { id: "player-a" });
-    room.players.set(3, { id: "player-b" }); // gap on purpose
+    room.players.set(3, { id: "player-b" });
     initializeGame(room);
     console.log(JSON.stringify(room.gameState.public, null, 2));
     console.log("imposter (private):", room.gameState.private.imposterId);

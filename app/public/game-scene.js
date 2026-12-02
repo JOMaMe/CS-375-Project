@@ -1,5 +1,3 @@
-// The main dungeon scene. The party is drawn as a non-interactive turn-order
-// strip along the bottom; call app.renderParty(...) with server state to update it.
 async function createGameScene(host, statusElement, selectionElement) {
   const { Application, Assets, Container, Sprite, Graphics, Text } = PIXI;
   const gameWindow = host.closest(".game-window");
@@ -16,29 +14,20 @@ async function createGameScene(host, statusElement, selectionElement) {
       backgroundColor: 0x17201c,
       antialias: true,
       autoDensity: true,
+      roundPixels: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2)
     });
 
-    // The four playable classes. PNGs are exported from the .aseprite sources
-    // (browsers cannot read .aseprite files directly).
-    const playableCharacters = [
-      { name: "Knight", url: "assets/Knight.png" },
-      { name: "Cleric", url: "assets/Cleric.png" },
-      { name: "Rogue", url: "assets/Rogue.png" },
-      { name: "Wizard", url: "assets/Wizard.png" }
-    ];
+    const characterUrls = ["Knight", "Cleric", "Rogue", "Wizard"].map(
+      (className) => `assets/${className}.png`
+    );
 
-    const textures = await Assets.load([
-      "assets/background.jpg",
-      ...playableCharacters.map(character => character.url)
-    ]);
+    const textures = await Assets.load(["assets/background.jpg", ...characterUrls]);
 
-    // Pixel art: use nearest-neighbor sampling so scaling keeps hard edges.
-    for (const { url } of playableCharacters) {
+    for (const url of characterUrls) {
       textures[url].source.scaleMode = "nearest";
     }
 
-    // All positions use this logical scene size, regardless of window size.
     const sceneWidth = 800;
     const sceneHeight = 450;
     const world = new Container();
@@ -60,25 +49,23 @@ async function createGameScene(host, statusElement, selectionElement) {
     background.position.set(sceneWidth / 2, sceneHeight / 2);
     backgroundLayer.addChild(background);
 
-    // Clip the cover-sized background to the logical scene rectangle.
     const sceneMask = new Graphics().rect(0, 0, sceneWidth, sceneHeight).fill(0xffffff);
     sceneMask.eventMode = "none";
     world.addChild(sceneMask);
     world.mask = sceneMask;
 
-    // ---- Turn-order party strip ----
-    // Party sprites are UI only (not clickable). They sit in a band along the
-    // bottom of the scene in turn order; the active player's sprite hovers.
     characterLayer.eventMode = "none";
-    const partyBaseY = 420;       // feet of each sprite, in logical scene units
-    const hoverHeight = 12;       // how far the active sprite lifts
-    const partySprites = new Map(); // playerId -> { root, sprite, label, className }
+    const partyBaseY = 425;
+    const partyScale = 2;
+    const hoverHeight = 16;
+    const partySprites = new Map();
     let activeId = null;
 
     function createPartyMember(character) {
       const root = new Container();
       const sprite = new Sprite(textures[`assets/${character.className}.png`]);
       sprite.anchor.set(0.5, 1);
+      sprite.scale.set(partyScale);
       const label = new Text({
         text: "",
         style: {
@@ -97,11 +84,9 @@ async function createGameScene(host, statusElement, selectionElement) {
       return { root, sprite, label, className: character.className };
     }
 
-    // characters: gameState.characters, turn: gameState.turn, myId: this player's id.
     app.renderParty = (characters = [], turn = {}, myId = null) => {
       activeId = turn.currentId ?? null;
 
-      // Remove sprites for players who are no longer in the party.
       const ids = new Set(characters.map((character) => character.playerId));
       for (const [playerId, entry] of partySprites) {
         if (!ids.has(playerId)) {
@@ -110,8 +95,6 @@ async function createGameScene(host, statusElement, selectionElement) {
         }
       }
 
-      // Order by turn order (ids there can include enemies; skip those),
-      // then append any character not currently in the order (e.g. downed).
       const byId = new Map(characters.map((character) => [character.playerId, character]));
       const ordered = (turn.order ?? []).filter((id) => byId.has(id)).map((id) => byId.get(id));
       for (const character of characters) {
@@ -140,7 +123,6 @@ async function createGameScene(host, statusElement, selectionElement) {
       });
     };
 
-    // Active sprite bobs above the line; the others ease back down.
     let elapsed = 0;
     app.ticker.add((ticker) => {
       elapsed += ticker.deltaMS / 1000;
@@ -184,7 +166,6 @@ async function createGameScene(host, statusElement, selectionElement) {
     return app;
   } catch (error) {
     resizeObserver?.disconnect();
-    // Initialization can fail before a renderer exists (for example, no WebGL).
     if (app.renderer) app.destroy(true, { children: true });
     throw error;
   }

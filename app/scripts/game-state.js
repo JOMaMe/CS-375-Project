@@ -1,6 +1,5 @@
 class GameState {
   constructor() {
-    // Sent to every player. Never put the imposter id or the dungeon here.
     this.public = {
       phase: "lobby",
       characters: [],
@@ -15,7 +14,6 @@ class GameState {
       log: [],
       outcome: null
     };
-    // Server-only.
     this.private = {
       dungeon: {},
       imposterId: null
