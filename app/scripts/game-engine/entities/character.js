@@ -1,8 +1,14 @@
+const { Entity } = require("./entity");
+
 class Character extends Entity {
-    constructor(hp, sp, init, playerId) {
-        super(hp, sp, init);
-        this.playerId = playerId;
-        this.abilitiesList = [];
-        this.itemsList = [];
-    }
+  constructor(playerId, slot, className, stats) {
+    super(stats);
+    this.playerId = playerId;
+    this.slot = slot;
+    this.className = className;
+    this.abilitiesList = [];
+    this.itemsList = [];
+  }
 }
+
+module.exports = { Character };

@@ -248,5 +248,6 @@ function printDungeon(dungeon) {
 module.exports = {
     DungeonRoom,
     createDungeon,
-    printDungeon
+    printDungeon,
+    shuffle
 };

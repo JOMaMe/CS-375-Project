@@ -1,11 +1,16 @@
 class Entity {
-    constructor(hp, sp, init) {
-        this.hitPoints = hp;
-        this.specialPoints = sp;
-        this.initiative = init;
-    }
+  constructor({ maxHp, attack, initiative }) {
+    this.maxHp = maxHp;
+    this.hp = maxHp;
+    this.attack = attack;
+    this.initiative = initiative;
+    this.defending = false;
+    this.downed = false;
+  }
 
-    rollInitiative() {
-        return Math.random() * 100 + this.initiative;
-    }
+  rollInitiative() {
+    return Math.random() * 100 + this.initiative;
+  }
 }
+
+module.exports = { Entity };

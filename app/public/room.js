@@ -162,8 +162,30 @@ function startGame(gameState) {
       sceneStatus.textContent = "Could not load the scene. Refresh to try again.";
     });
   }
+  renderTurn(gameState);
 
   prevGameState = gameState;
+}
+
+// Party strip + turn banner. The scene loads asynchronously, so wait for it.
+function renderTurn(gameState) {
+  scenePromise?.then((scene) => {
+    if (!scene) return; // scene failed to load; error already shown
+    scene.renderParty(gameState.characters, gameState.turn, id);
+  });
+
+  const banner = document.getElementById("scene-selection");
+  const currentId = gameState.turn?.currentId;
+  const current = gameState.characters?.find((c) => c.playerId === currentId);
+  if (!current) {
+    banner.textContent = "Waiting for the first turn.";
+  } else if (currentId === id) {
+    banner.textContent = gameState.phase === "explore"
+      ? "Your turn: choose a direction on the map."
+      : "Your turn: choose an action.";
+  } else {
+    banner.textContent = `Waiting for P${current.slot} ${current.className}...`;
+  }
 }
 
 function update(gameState) {
@@ -202,10 +224,9 @@ function update(gameState) {
     }
   }
 
-  if (gameState.characters !== prevGameState.characters) {
-  }
-  if (gameState.enemies !== prevGameState.enemies) {
-  }
+  // Every server update is a fresh object, so just re-render; renderParty
+  // reuses sprites, so this never creates duplicates.
+  renderTurn(gameState);
 
   prevGameState = gameState;
 }

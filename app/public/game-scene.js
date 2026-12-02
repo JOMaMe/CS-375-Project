@@ -1,7 +1,7 @@
-// This scene shows the four playable characters (Knight, Cleric, Rogue, Wizard).
-// Selection is local UI state; it does not send a combat action.
+// The main dungeon scene. The party is drawn as a non-interactive turn-order
+// strip along the bottom; call app.renderParty(...) with server state to update it.
 async function createGameScene(host, statusElement, selectionElement) {
-  const { Application, Assets, Container, Sprite, Graphics, Rectangle } = PIXI;
+  const { Application, Assets, Container, Sprite, Graphics, Text } = PIXI;
   const gameWindow = host.closest(".game-window");
   if (!gameWindow) {
     throw new Error("The game scene must be inside .game-window.");
@@ -66,68 +66,91 @@ async function createGameScene(host, statusElement, selectionElement) {
     world.addChild(sceneMask);
     world.mask = sceneMask;
 
-    const selectionRing = new Graphics()
-      .ellipse(0, 0, 36, 10)
-      .stroke({ width: 3, color: 0xffcf70 });
-    selectionRing.visible = false;
-    effectsLayer.addChild(selectionRing);
+    // ---- Turn-order party strip ----
+    // Party sprites are UI only (not clickable). They sit in a band along the
+    // bottom of the scene in turn order; the active player's sprite hovers.
+    characterLayer.eventMode = "none";
+    const partyBaseY = 420;       // feet of each sprite, in logical scene units
+    const hoverHeight = 12;       // how far the active sprite lifts
+    const partySprites = new Map(); // playerId -> { root, sprite, label, className }
+    let activeId = null;
 
-    let selectedIndex = null;
-    const characters = [];
-
-    function addCharacterSprite(texture, x, y = 300, name = `Character ${characters.length + 1}`) {
-      const index = characters.length;
-      const sprite = new Sprite(texture);
-      sprite.label = name;
+    function createPartyMember(character) {
+      const root = new Container();
+      const sprite = new Sprite(textures[`assets/${character.className}.png`]);
       sprite.anchor.set(0.5, 1);
-      // Whole-number scale keeps pixel art sharp (96px sprites -> 192px tall).
-      sprite.scale.set(Math.max(1, Math.round(192 / sprite.texture.height)));
-      sprite.position.set(x, y);
-      sprite.eventMode = "static";
-      sprite.cursor = "pointer";
-      // The explicit hit area uses the image rectangle, including transparent pixels.
-      sprite.hitArea = new Rectangle(
-        -sprite.texture.width / 2,
-        -sprite.texture.height,
-        sprite.texture.width,
-        sprite.texture.height
-      );
-      sprite.on("pointerover", () => { sprite.tint = 0xffe1a3; });
-      sprite.on("pointerout", () => {
-        sprite.tint = selectedIndex === index ? 0xffcf70 : 0xffffff;
+      const label = new Text({
+        text: "",
+        style: {
+          fontFamily: "system-ui, sans-serif",
+          fontSize: 14,
+          fontWeight: "bold",
+          fill: 0xffffff,
+          stroke: { color: 0x000000, width: 3 }
+        }
       });
-      sprite.on("pointertap", () => selectCharacter(index));
-      characters.push(sprite);
-      characterLayer.addChild(sprite);
-      return sprite;
+      label.anchor.set(0.5, 0);
+      label.y = 2;
+      root.addChild(sprite, label);
+      root.y = partyBaseY;
+      characterLayer.addChild(root);
+      return { root, sprite, label, className: character.className };
     }
 
-    function selectCharacter(index) {
-      selectedIndex = index;
-      characters.forEach((sprite, characterIndex) => {
-        sprite.tint = characterIndex === index ? 0xffcf70 : 0xffffff;
-      });
-      const selected = characters[index];
-      selectionRing.position.set(selected.x, selected.y);
-      selectionRing.visible = true;
-      selectionElement.textContent = `${selected.label} selected (preview).`;
-    }
+    // characters: gameState.characters, turn: gameState.turn, myId: this player's id.
+    app.renderParty = (characters = [], turn = {}, myId = null) => {
+      activeId = turn.currentId ?? null;
 
-    // Spread the party evenly across the scene, standing on the same ground line.
-    const spacing = sceneWidth / (playableCharacters.length + 1);
-    playableCharacters.forEach(({ name, url }, i) => {
-      addCharacterSprite(textures[url], spacing * (i + 1), 380, name);
-    });
-    app.addCharacterSprite = async (imageUrl, x, y = 300, name) => {
-      const texture = await Assets.load(imageUrl);
-      texture.source.scaleMode = "nearest";
-      return addCharacterSprite(texture, x, y, name);
+      // Remove sprites for players who are no longer in the party.
+      const ids = new Set(characters.map((character) => character.playerId));
+      for (const [playerId, entry] of partySprites) {
+        if (!ids.has(playerId)) {
+          entry.root.destroy({ children: true });
+          partySprites.delete(playerId);
+        }
+      }
+
+      // Order by turn order (ids there can include enemies; skip those),
+      // then append any character not currently in the order (e.g. downed).
+      const byId = new Map(characters.map((character) => [character.playerId, character]));
+      const ordered = (turn.order ?? []).filter((id) => byId.has(id)).map((id) => byId.get(id));
+      for (const character of characters) {
+        if (!ordered.includes(character)) ordered.push(character);
+      }
+
+      const spacing = sceneWidth / (ordered.length + 1);
+      ordered.forEach((character, i) => {
+        let entry = partySprites.get(character.playerId);
+        if (!entry) {
+          entry = createPartyMember(character);
+          partySprites.set(character.playerId, entry);
+        }
+        if (entry.className !== character.className) {
+          entry.sprite.texture = textures[`assets/${character.className}.png`];
+          entry.className = character.className;
+        }
+
+        const isActive = character.playerId === activeId;
+        entry.root.x = spacing * (i + 1);
+        entry.label.text =
+          `P${character.slot} ${character.className}` +
+          (character.playerId === myId ? " (You)" : "");
+        entry.label.style.fill = isActive ? 0xffcf70 : 0xffffff;
+        entry.root.alpha = character.downed ? 0.35 : 1;
+      });
     };
 
-    // HTML buttons provide the same selection with keyboard navigation.
-    for (const button of document.querySelectorAll(".scene-target")) {
-      button.addEventListener("click", () => selectCharacter(Number(button.dataset.character)));
-    }
+    // Active sprite bobs above the line; the others ease back down.
+    let elapsed = 0;
+    app.ticker.add((ticker) => {
+      elapsed += ticker.deltaMS / 1000;
+      for (const [playerId, entry] of partySprites) {
+        const target = playerId === activeId
+          ? -hoverHeight - Math.sin(elapsed * 4) * 4
+          : 0;
+        entry.sprite.y += (target - entry.sprite.y) * 0.2;
+      }
+    });
 
     app.stage.eventMode = "static";
     gameWindow.addEventListener("pointermove", (event) => {
@@ -151,7 +174,7 @@ async function createGameScene(host, statusElement, selectionElement) {
     }
 
     app.canvas.setAttribute("role", "img");
-    app.canvas.setAttribute("aria-label", "Dungeon preview with two characters. Use the selection buttons for keyboard access.");
+    app.canvas.setAttribute("aria-label", "Dungeon scene. The party is shown in turn order along the bottom; the active player's character is raised.");
     host.append(app.canvas);
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(host);

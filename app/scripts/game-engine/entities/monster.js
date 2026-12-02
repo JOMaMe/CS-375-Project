@@ -1,5 +1,11 @@
+const { Entity } = require("./entity");
+
 class Monster extends Entity {
-    constructor(hp, sp, init) {
-        super(hp, sp, init);
-    }
+  constructor(id, name, stats) {
+    super(stats);
+    this.id = id;
+    this.name = name;
+  }
 }
+
+module.exports = { Monster };
