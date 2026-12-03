@@ -75,6 +75,7 @@ function connect() {
     } else if (message.type === "error") {
       serverError = message.message;
       connectionStatus.textContent = serverError;
+      if (prevGameState) syncNavigation(prevGameState);
     }
   });
 
@@ -131,10 +132,32 @@ async function updateMap(gameState) {
   }
 
   if (!mapPromise) {
-    mapPromise = createMapGrid(document.getElementById("map"), mapState);
+    mapPromise = createMapGrid(document.getElementById("map"), mapState, sendMove);
   }
   const mapScene = await mapPromise;
   mapScene.updateMap(gameState);
+  syncNavigation(gameState);
+}
+
+function syncNavigation(gameState) {
+  mapPromise
+    ?.then((mapScene) => mapScene.setNavigation({
+      current: gameState.map?.current,
+      exits: gameState.map?.exits,
+      canSelect: gameState.phase === "explore" && gameState.turn?.currentId === id
+    }))
+    .catch((error) => {
+      console.error("Could not update map navigation:", error);
+    });
+}
+
+function sendMove(position) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    connectionStatus.textContent = "Not connected to the server.";
+    if (prevGameState) syncNavigation(prevGameState);
+    return;
+  }
+  socket.send(JSON.stringify({ type: "move", row: position.row, column: position.column }));
 }
 
 function startGame(gameState) {
@@ -221,6 +244,7 @@ function update(gameState) {
     }
   }
 
+  syncNavigation(gameState);
   renderTurn(gameState);
 
   prevGameState = gameState;

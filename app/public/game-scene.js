@@ -1,5 +1,5 @@
 async function createGameScene(host, statusElement, selectionElement) {
-  const { Application, Assets, Container, Sprite, Graphics, Text } = PIXI;
+  const { Application, Assets, Container, Sprite, Graphics, Text, Texture, Rectangle } = PIXI;
   const gameWindow = host.closest(".game-window");
   if (!gameWindow) {
     throw new Error("The game scene must be inside .game-window.");
@@ -18,15 +18,39 @@ async function createGameScene(host, statusElement, selectionElement) {
       resolution: Math.min(window.devicePixelRatio || 1, 2)
     });
 
-    const characterUrls = ["Knight", "Cleric", "Rogue", "Wizard"].map(
-      (className) => `assets/${className}.png`
-    );
+    const characterUrl = (className) => `assets/Characters/${className}.png`;
+    const characterUrls = ["Knight", "Cleric", "Rogue", "Wizard"].map(characterUrl);
+    const enemyUrls = {
+      "Schnoz": "assets/Characters/Enemies/Schnoz.png",
+      "Noseferatu Schnoz": "assets/Characters/Enemies/Noseferatu Schnoz.png"
+    };
+    const pixelArtUrls = [...characterUrls, ...Object.values(enemyUrls)];
 
-    const textures = await Assets.load(["assets/background.jpg", ...characterUrls]);
+    const textures = await Assets.load(["assets/background.jpg", ...pixelArtUrls]);
 
-    for (const url of characterUrls) {
+    for (const url of pixelArtUrls) {
       textures[url].source.scaleMode = "nearest";
     }
+
+    function sliceSheet(texture, frameSize) {
+      const frames = [];
+      const columns = Math.floor(texture.width / frameSize);
+      const rows = Math.floor(texture.height / frameSize);
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+          frames.push(new Texture({
+            source: texture.source,
+            frame: new Rectangle(column * frameSize, row * frameSize, frameSize, frameSize)
+          }));
+        }
+      }
+      return frames;
+    }
+
+    const enemyFrames = {
+      "Schnoz": [textures[enemyUrls["Schnoz"]]],
+      "Noseferatu Schnoz": sliceSheet(textures[enemyUrls["Noseferatu Schnoz"]], 96)
+    };
 
     const sceneWidth = 800;
     const sceneHeight = 450;
@@ -63,7 +87,7 @@ async function createGameScene(host, statusElement, selectionElement) {
 
     function createPartyMember(character) {
       const root = new Container();
-      const sprite = new Sprite(textures[`assets/${character.className}.png`]);
+      const sprite = new Sprite(textures[characterUrl(character.className)]);
       sprite.anchor.set(0.5, 1);
       sprite.scale.set(partyScale);
       const label = new Text({
@@ -109,7 +133,7 @@ async function createGameScene(host, statusElement, selectionElement) {
           partySprites.set(character.playerId, entry);
         }
         if (entry.className !== character.className) {
-          entry.sprite.texture = textures[`assets/${character.className}.png`];
+          entry.sprite.texture = textures[characterUrl(character.className)];
           entry.className = character.className;
         }
 
@@ -171,7 +195,7 @@ async function createGameScene(host, statusElement, selectionElement) {
   }
 }
 
-async function createMapGrid(host, mapState) {
+async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
   const { Application, Container, Sprite, Graphics, Texture } = PIXI;
   const columns = mapState?.dimensions?.width;
   const rows = mapState?.dimensions?.height;
@@ -196,14 +220,66 @@ async function createMapGrid(host, mapState) {
     const tiles = [];
     const tileByPosition = new Map();
     const tileColors = new Map();
+    const keyByTile = new Map();
     let hoveredTile = null;
     let selectedTile = null;
     const selectionOutline = new Graphics();
     selectionOutline.visible = false;
     selectionOutline.eventMode = "none";
+    const navigationMarks = new Graphics();
+    navigationMarks.eventMode = "none";
+    let currentKey = null;
+    let exitKeys = new Set();
+    let canSelect = false;
+
+    function isSelectable(tile) {
+      return canSelect && exitKeys.has(keyByTile.get(tile));
+    }
 
     function updateTileTint(tile) {
-      tile.tint = hoveredTile === tile ? 0xffe1a3 : tileColors.get(tile);
+      tile.tint = hoveredTile === tile && isSelectable(tile) ? 0xffe1a3 : tileColors.get(tile);
+    }
+
+    function drawNavigation() {
+      navigationMarks.clear();
+      if (canSelect) {
+        for (const key of exitKeys) {
+          const tile = tileByPosition.get(key);
+          if (!tile) continue;
+          navigationMarks
+            .rect(tile.x + 1, tile.y + 1, tile.width - 2, tile.height - 2)
+            .stroke({ width: 2, color: 0xffffff, alpha: 0.8 });
+        }
+      }
+      const currentTile = tileByPosition.get(currentKey);
+      if (currentTile) {
+        const inset = currentTile.width * 0.3;
+        navigationMarks
+          .rect(
+            currentTile.x + inset,
+            currentTile.y + inset,
+            currentTile.width - inset * 2,
+            currentTile.height - inset * 2
+          )
+          .fill(0xffcf70);
+      }
+    }
+
+    function refreshNavigation() {
+      for (const { tile } of tiles) {
+        tile.cursor = isSelectable(tile) ? "pointer" : "default";
+        updateTileTint(tile);
+      }
+      drawNavigation();
+    }
+
+    function setNavigation({ current, exits, canSelect: selectable }) {
+      currentKey = current ? `${current.row},${current.column}` : null;
+      exitKeys = new Set((exits ?? []).map(({ row, column }) => `${row},${column}`));
+      canSelect = Boolean(selectable);
+      selectedTile = null;
+      selectionOutline.visible = false;
+      refreshNavigation();
     }
 
     function selectTile(tile) {
@@ -221,8 +297,9 @@ async function createMapGrid(host, mapState) {
         tile.tint = 0x000000;
         tileColors.set(tile, 0x000000);
         tileByPosition.set(`${row},${column}`, tile);
+        keyByTile.set(tile, `${row},${column}`);
         tile.eventMode = "static";
-        tile.cursor = "pointer";
+        tile.cursor = "default";
         tile.on("pointerover", () => {
           hoveredTile = tile;
           updateTileTint(tile);
@@ -231,12 +308,19 @@ async function createMapGrid(host, mapState) {
           if (hoveredTile === tile) hoveredTile = null;
           updateTileTint(tile);
         });
-        tile.on("pointertap", () => selectTile(tile));
+        tile.on("pointertap", () => {
+          if (!isSelectable(tile)) return;
+          selectTile(tile);
+          canSelect = false;
+          refreshNavigation();
+          onSelectRoom({ row, column });
+        });
         grid.addChild(tile);
         tiles.push({ tile, row, column });
       }
     }
     app.stage.addChild(grid);
+    app.stage.addChild(navigationMarks);
     app.stage.addChild(selectionOutline);
     app.stage.eventMode = "static";
 
@@ -299,6 +383,7 @@ async function createMapGrid(host, mapState) {
 
     app.updateMap = updateMap;
     app.updateMapTiles = updateMapTiles;
+    app.setNavigation = setNavigation;
 
     app.canvas.setAttribute("role", "img");
     app.canvas.setAttribute("aria-label", `Dungeon map with ${rows} rows and ${columns} columns.`);
@@ -335,6 +420,7 @@ async function createMapGrid(host, mapState) {
         tile.height = tileSize;
       }
       if (selectedTile) selectTile(selectedTile);
+      drawNavigation();
     }
 
     resizeObserver = new ResizeObserver(resize);

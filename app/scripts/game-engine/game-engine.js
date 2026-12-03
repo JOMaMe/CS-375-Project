@@ -1,7 +1,11 @@
 const { createDungeon, printDungeon, shuffle } = require("./dungeon");
 const { GameState } = require("../game-state");
 const { CLASS_NAMES, createCharacter } = require("./entities/classes");
+const { createMonster } = require("./entities/monster");
 const RoomState = require("../room-state");
+
+const BATTLE_BACKGROUNDS = ["Battle1", "Battle2", "Battle3"];
+const BOSS_BACKGROUNDS = { "Noseferatu Schnoz": "NoseferatuSchnozBg" };
 
 function initializeGame(roomState) {
     roomState.gameState = new GameState();
@@ -45,10 +49,107 @@ function generateDungeon(roomState) {
         dungeon = createDungeon();
     }
     printDungeon(dungeon);
+    populateMonsters(dungeon);
     roomState.gameState.private.dungeon = dungeon;
     roomState.gameState.public.map.dimensions = { height: dungeon.grid.length, width: dungeon.grid[0].length };
     roomState.gameState.public.map.discovered.push(dungeon.startRoom.position);
     roomState.gameState.public.map.frontier.push(...dungeon.startRoom.neighbors.map(neighbor => neighbor.position));
+    roomState.gameState.public.map.exits = dungeon.startRoom.neighbors.map(neighbor => ({ ...neighbor.position }));
+}
+
+function populateMonsters(dungeon) {
+    for (const room of dungeon.partOneRooms) {
+        if (room === dungeon.startRoom) continue;
+        if (room === dungeon.keyRoom) {
+            room.addMonsters([createMonster("Noseferatu Schnoz", `${room.id}-noseferatu`)]);
+        } else {
+            room.addMonsters([createMonster("Schnoz", `${room.id}-schnoz-0`)]);
+        }
+    }
+}
+
+function moveParty(roomState, playerId, target) {
+    const gameState = roomState.gameState;
+    const { public: pub, private: priv } = gameState;
+
+    if (pub.phase !== "explore") {
+        return { ok: false, error: "The party can only move while exploring" };
+    }
+    if (pub.turn.currentId !== playerId) {
+        return { ok: false, error: "It is not your turn to choose a room" };
+    }
+    if (!Number.isInteger(target?.row) || !Number.isInteger(target?.column)) {
+        return { ok: false, error: "Invalid room position" };
+    }
+
+    const { grid } = priv.dungeon;
+    const currentRoom = grid[pub.map.current.row]?.[pub.map.current.column];
+    const nextRoom = grid[target.row]?.[target.column];
+    if (!currentRoom || !nextRoom || !currentRoom.neighbors.includes(nextRoom)) {
+        return { ok: false, error: "That room is not connected to the party's room" };
+    }
+
+    const key = ({ row, column }) => `${row},${column}`;
+    const position = { ...nextRoom.position };
+    pub.map.current = position;
+
+    const discovered = new Set(pub.map.discovered.map(key));
+    if (!discovered.has(key(position))) {
+        pub.map.discovered.push(position);
+        discovered.add(key(position));
+    }
+
+    const frontier = pub.map.frontier.filter((p) => !discovered.has(key(p)));
+    const frontierKeys = new Set(frontier.map(key));
+    for (const neighbor of nextRoom.neighbors) {
+        const k = key(neighbor.position);
+        if (!discovered.has(k) && !frontierKeys.has(k)) {
+            frontier.push({ ...neighbor.position });
+            frontierKeys.add(k);
+        }
+    }
+    pub.map.frontier = frontier;
+    pub.map.exits = nextRoom.neighbors.map((neighbor) => ({ ...neighbor.position }));
+
+    advanceTurn(pub);
+
+    if (nextRoom.monsters.length > 0) {
+        startBattle(gameState, nextRoom);
+    } else {
+        gameState.addLog("The party enters an empty room.");
+    }
+
+    return { ok: true };
+}
+
+function advanceTurn(pub) {
+    const { order } = pub.turn;
+    if (order.length === 0) return;
+    const byId = new Map(pub.characters.map((character) => [character.playerId, character]));
+    for (let step = 1; step <= order.length; step++) {
+        const index = (pub.turn.index + step) % order.length;
+        if (!byId.get(order[index])?.downed) {
+            pub.turn.index = index;
+            pub.turn.currentId = order[index];
+            return;
+        }
+    }
+}
+
+function startBattle(gameState, room) {
+    const pub = gameState.public;
+    const bossMonster = room.monsters.find((monster) => monster.boss);
+    pub.phase = "battle";
+    pub.enemies = [...room.monsters];
+    pub.battle = {
+        roomId: room.id,
+        boss: Boolean(bossMonster),
+        background: bossMonster
+            ? BOSS_BACKGROUNDS[bossMonster.name]
+            : BATTLE_BACKGROUNDS[Math.floor(Math.random() * BATTLE_BACKGROUNDS.length)]
+    };
+    const names = room.monsters.map((monster) => monster.name).join(", ");
+    gameState.addLog(`${names} ${room.monsters.length > 1 ? "attack" : "attacks"}!`);
 }
 
 if (require.main === module) {
@@ -60,4 +161,4 @@ if (require.main === module) {
     console.log("imposter (private):", room.gameState.private.imposterId);
 }
 
-module.exports = { initializeGame };
+module.exports = { initializeGame, moveParty };

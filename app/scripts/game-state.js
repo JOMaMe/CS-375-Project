@@ -5,10 +5,12 @@ class GameState {
       characters: [],
       turn: { order: [], index: 0, currentId: null },
       enemies: [],
+      battle: null,
       map: {
         dimensions: { height: 0, width: 0 },
         discovered: [],
         frontier: [],
+        exits: [],
         current: null
       },
       log: [],
