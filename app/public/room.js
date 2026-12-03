@@ -183,6 +183,9 @@ function startGame(gameState) {
       sceneStatus.textContent = "Could not load the scene. Refresh to try again.";
     });
   }
+  if (gameState.phase === "battle") {
+    scenePromise?.then((scene) => scene?.showBattle(gameState));
+  }
   renderTurn(gameState);
 
   prevGameState = gameState;
@@ -244,6 +247,9 @@ function update(gameState) {
     }
   }
 
+  if (prevGameState.phase !== "battle" && gameState.phase === "battle") {
+    scenePromise?.then((scene) => scene?.playBattleTransition(gameState));
+  }
   syncNavigation(gameState);
   renderTurn(gameState);
 

@@ -1,8 +1,11 @@
 async function createGameScene(host, statusElement, selectionElement) {
-  const { Application, Assets, Container, Sprite, Graphics, Text, Texture, Rectangle } = PIXI;
+  const { Application, Assets, Container, Sprite, AnimatedSprite, Graphics, Text, Texture, Rectangle } = PIXI;
   const gameWindow = host.closest(".game-window");
-  if (!gameWindow) {
-    throw new Error("The game scene must be inside .game-window.");
+  const layout = host.closest(".container");
+  const battleBackground = host.querySelector("#battle-bg");
+  const flash = host.querySelector("#scene-flash");
+  if (!gameWindow || !layout || !battleBackground || !flash) {
+    throw new Error("The game scene must be inside .game-window with #battle-bg and #scene-flash.");
   }
   const app = new Application();
   let resizeObserver;
@@ -11,7 +14,7 @@ async function createGameScene(host, statusElement, selectionElement) {
     await app.init({
       width: Math.max(1, host.clientWidth),
       height: Math.max(1, host.clientHeight),
-      backgroundColor: 0x17201c,
+      backgroundAlpha: 0,
       antialias: true,
       autoDensity: true,
       roundPixels: true,
@@ -56,11 +59,13 @@ async function createGameScene(host, statusElement, selectionElement) {
     const sceneHeight = 450;
     const world = new Container();
     const backgroundLayer = new Container();
+    const enemyLayer = new Container();
     const characterLayer = new Container();
     const effectsLayer = new Container();
     backgroundLayer.eventMode = "none";
+    enemyLayer.eventMode = "none";
     effectsLayer.eventMode = "none";
-    world.addChild(backgroundLayer, characterLayer, effectsLayer);
+    world.addChild(backgroundLayer, enemyLayer, characterLayer, effectsLayer);
     app.stage.addChild(world);
 
     const background = new Sprite(textures["assets/background.jpg"]);
@@ -80,7 +85,9 @@ async function createGameScene(host, statusElement, selectionElement) {
 
     characterLayer.eventMode = "none";
     const partyBaseY = 425;
-    const partyScale = 2;
+    const exploreScale = 2;
+    const battlePartyScale = 1.5;
+    let partyScale = exploreScale;
     const hoverHeight = 16;
     const partySprites = new Map();
     let activeId = null;
@@ -157,6 +164,125 @@ async function createGameScene(host, statusElement, selectionElement) {
         entry.sprite.y += (target - entry.sprite.y) * 0.2;
       }
     });
+
+    const battleTiming = {
+      zoomMs: 900,
+      zoomScale: 3,
+      flashInMs: 150,
+      holdMs: 600,
+      expandMs: 600,
+      fadeInMs: 800
+    };
+    const enemyBaseY = 285;
+    const enemyScales = { "Schnoz": 2.5, "Noseferatu Schnoz": 2.75 };
+    const enemyFps = 10;
+    let battleActive = false;
+
+    const linear = (t) => t;
+    const easeIn = (t) => t * t * t;
+    const easeOut = (t) => 1 - (1 - t) ** 3;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    function tween(duration, ease, onUpdate) {
+      return new Promise((resolve) => {
+        let time = 0;
+        const step = (ticker) => {
+          time += ticker.deltaMS;
+          const t = Math.min(1, time / duration);
+          onUpdate(ease(t));
+          if (t >= 1) {
+            app.ticker.remove(step);
+            resolve();
+          }
+        };
+        app.ticker.add(step);
+      });
+    }
+
+    function setPartyScale(scale) {
+      partyScale = scale;
+      for (const entry of partySprites.values()) {
+        entry.sprite.scale.set(scale);
+      }
+    }
+
+    function loadBattleBackground(name) {
+      if (!name) return Promise.resolve();
+      battleBackground.src = `assets/${name}.gif`;
+      return battleBackground.decode().catch((error) => {
+        console.error(`Could not load battle background ${name}:`, error);
+      });
+    }
+
+    function spawnEnemies(enemies = []) {
+      enemyLayer.removeChildren().forEach((child) => child.destroy());
+      const spacing = sceneWidth / (enemies.length + 1);
+      enemies.forEach((enemy, i) => {
+        const frames = enemyFrames[enemy.name];
+        if (!frames) {
+          console.error(`No sprite for enemy ${enemy.name}`);
+          return;
+        }
+        let sprite;
+        if (frames.length > 1) {
+          sprite = new AnimatedSprite(frames);
+          sprite.animationSpeed = enemyFps / 60;
+          sprite.play();
+        } else {
+          sprite = new Sprite(frames[0]);
+        }
+        sprite.anchor.set(0.5, 1);
+        sprite.scale.set(enemyScales[enemy.name] ?? 2.5);
+        sprite.position.set(spacing * (i + 1), enemyBaseY);
+        enemyLayer.addChild(sprite);
+      });
+    }
+
+    function enterBattleLayout(gameState) {
+      background.visible = false;
+      battleBackground.hidden = false;
+      spawnEnemies(gameState.enemies);
+      setPartyScale(battlePartyScale);
+      layout.style.setProperty("--battle-expand-ms", `${battleTiming.expandMs}ms`);
+      layout.classList.add("battle");
+    }
+
+    app.playBattleTransition = async (gameState) => {
+      if (battleActive) return;
+      battleActive = true;
+      const backgroundReady = loadBattleBackground(gameState.battle?.background);
+
+      await tween(battleTiming.zoomMs, easeIn, (t) => {
+        background.scale.set(coverScale * (1 + (battleTiming.zoomScale - 1) * t));
+        characterLayer.alpha = 1 - t;
+      });
+      await tween(battleTiming.flashInMs, linear, (t) => {
+        flash.style.opacity = t;
+      });
+
+      enterBattleLayout(gameState);
+      await Promise.all([
+        wait(Math.max(battleTiming.holdMs, battleTiming.expandMs)),
+        backgroundReady
+      ]);
+
+      await tween(battleTiming.fadeInMs, easeOut, (t) => {
+        flash.style.opacity = 1 - t;
+        characterLayer.alpha = t;
+      });
+    };
+
+    app.showBattle = (gameState) => {
+      if (battleActive) return;
+      battleActive = true;
+      layout.classList.add("battle-instant");
+      loadBattleBackground(gameState.battle?.background);
+      enterBattleLayout(gameState);
+      flash.style.opacity = 0;
+      characterLayer.alpha = 1;
+      void layout.offsetWidth;
+      layout.classList.remove("battle-instant");
+    };
 
     app.stage.eventMode = "static";
     gameWindow.addEventListener("pointermove", (event) => {
