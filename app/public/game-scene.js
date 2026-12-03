@@ -247,7 +247,43 @@ async function createGameScene(host, statusElement, selectionElement) {
       layout.classList.add("battle");
     }
 
-    app.playBattleTransition = async (gameState) => {
+    let sceneQueue = Promise.resolve();
+    function queueScene(run) {
+      sceneQueue = sceneQueue.then(run).catch((error) => {
+        console.error("Scene transition failed:", error);
+      });
+      return sceneQueue;
+    }
+
+    function exitBattleLayout() {
+      layout.style.setProperty("--battle-expand-ms", `${battleTiming.expandMs}ms`);
+      layout.classList.remove("battle");
+      battleBackground.hidden = true;
+      battleBackground.removeAttribute("src");
+      enemyLayer.removeChildren().forEach((child) => child.destroy());
+      background.scale.set(coverScale);
+      background.visible = true;
+      setPartyScale(exploreScale);
+    }
+
+    app.playBattleTransition = (gameState) => queueScene(() => enterBattle(gameState));
+    app.showBattle = (gameState) => queueScene(() => showBattleNow(gameState));
+    app.playBattleExit = () => queueScene(exitBattle);
+
+    async function exitBattle() {
+      if (!battleActive) return;
+      await tween(battleTiming.flashInMs, linear, (t) => {
+        flash.style.opacity = t;
+      });
+      exitBattleLayout();
+      await wait(Math.max(battleTiming.holdMs, battleTiming.expandMs));
+      await tween(battleTiming.fadeInMs, easeOut, (t) => {
+        flash.style.opacity = 1 - t;
+      });
+      battleActive = false;
+    }
+
+    async function enterBattle(gameState) {
       if (battleActive) return;
       battleActive = true;
       const backgroundReady = loadBattleBackground(gameState.battle?.background);
@@ -270,9 +306,9 @@ async function createGameScene(host, statusElement, selectionElement) {
         flash.style.opacity = 1 - t;
         characterLayer.alpha = t;
       });
-    };
+    }
 
-    app.showBattle = (gameState) => {
+    function showBattleNow(gameState) {
       if (battleActive) return;
       battleActive = true;
       layout.classList.add("battle-instant");
@@ -282,7 +318,7 @@ async function createGameScene(host, statusElement, selectionElement) {
       characterLayer.alpha = 1;
       void layout.offsetWidth;
       layout.classList.remove("battle-instant");
-    };
+    }
 
     app.stage.eventMode = "static";
     gameWindow.addEventListener("pointermove", (event) => {

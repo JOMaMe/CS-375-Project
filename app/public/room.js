@@ -5,6 +5,7 @@ const playersList = document.getElementById("players");
 const startButton = document.getElementById("start");
 const waitingRoom = document.getElementById("waiting-room");
 const gameWindow = document.querySelector(".game-window");
+const debugEndBattleButton = document.getElementById("debug-end-battle");
 let id = "";
 let hasJoinedRoom = false;
 let scenePromise;
@@ -76,6 +77,7 @@ function connect() {
       serverError = message.message;
       connectionStatus.textContent = serverError;
       if (prevGameState) syncNavigation(prevGameState);
+      debugEndBattleButton.disabled = false;
     }
   });
 
@@ -192,6 +194,9 @@ function startGame(gameState) {
 }
 
 function renderTurn(gameState) {
+  debugEndBattleButton.hidden = gameState.phase !== "battle";
+  debugEndBattleButton.disabled = false;
+
   scenePromise?.then((scene) => {
     if (!scene) return;
     scene.renderParty(gameState.characters, gameState.turn, id);
@@ -249,6 +254,8 @@ function update(gameState) {
 
   if (prevGameState.phase !== "battle" && gameState.phase === "battle") {
     scenePromise?.then((scene) => scene?.playBattleTransition(gameState));
+  } else if (prevGameState.phase === "battle" && gameState.phase !== "battle") {
+    scenePromise?.then((scene) => scene?.playBattleExit());
   }
   syncNavigation(gameState);
   renderTurn(gameState);
@@ -262,4 +269,13 @@ startButton.addEventListener("click", () => {
     return;
   }
   socket.send(JSON.stringify({ type: "start-game" }));
+});
+
+debugEndBattleButton.addEventListener("click", () => {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    connectionStatus.textContent = "Not connected to the server.";
+    return;
+  }
+  debugEndBattleButton.disabled = true;
+  socket.send(JSON.stringify({ type: "debug-end-battle" }));
 });

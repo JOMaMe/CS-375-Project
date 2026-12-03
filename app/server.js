@@ -34,7 +34,7 @@ app.use(express.json());
 
 
 const RoomState = require("./scripts/room-state");
-const { initializeGame, moveParty } = require("./scripts/game-engine/game-engine");
+const { initializeGame, moveParty, endBattle } = require("./scripts/game-engine/game-engine");
 const rooms = new Map();
 
 const http = require("http");
@@ -46,7 +46,8 @@ const wss = new WebSocketServer({ server });
 const messageHandlers = new Map([
   ["join-room", handleJoinRoom],
   ["start-game", handleStartGame],
-  ["move", handleMove]
+  ["move", handleMove],
+  ["debug-end-battle", handleDebugEndBattle]
 ]);
 
 wss.on("connection", (socket, request) => {
@@ -289,6 +290,22 @@ function handleMove(socket, message) {
   }
 
   const result = moveParty(room, socket.playerId, { row: message.row, column: message.column });
+  if (!result.ok) {
+    socket.send(JSON.stringify({ type: "error", message: result.error }));
+    return;
+  }
+
+  broadcastServerUpdate(socket.roomCode);
+}
+
+function handleDebugEndBattle(socket) {
+  const room = rooms.get(socket.roomCode);
+  if (!room || room.status !== 1 || !room.gameState) {
+    socket.send(JSON.stringify({ type: "error", message: "The game has not started" }));
+    return;
+  }
+
+  const result = endBattle(room, "victory");
   if (!result.ok) {
     socket.send(JSON.stringify({ type: "error", message: result.error }));
     return;

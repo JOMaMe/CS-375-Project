@@ -161,4 +161,23 @@ if (require.main === module) {
     console.log("imposter (private):", room.gameState.private.imposterId);
 }
 
-module.exports = { initializeGame, moveParty };
+function endBattle(roomState, outcome) {
+    const gameState = roomState.gameState;
+    const { public: pub, private: priv } = gameState;
+    if (pub.phase !== "battle") {
+        return { ok: false, error: "There is no battle to end" };
+    }
+
+    const room = priv.dungeon.grid[pub.map.current.row]?.[pub.map.current.column];
+    if (outcome === "victory" && room) {
+        room.monsters = [];
+    }
+
+    pub.phase = "explore";
+    pub.enemies = [];
+    pub.battle = null;
+    gameState.addLog(outcome === "victory" ? "The party wins the battle." : "The battle ends.");
+    return { ok: true };
+}
+
+module.exports = { initializeGame, moveParty, endBattle };

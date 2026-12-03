@@ -153,6 +153,30 @@
 #battle-bg[hidden] {
     display: none;
 }
+#debug-end-battle {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 3;
+    padding: 0.4rem 0.75rem;
+    border: 0;
+    border-radius: 4px;
+    background: var(--ember);
+    color: #17201c;
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+#debug-end-battle:hover {
+    background: var(--ember-hover);
+}
+#debug-end-battle:focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 3px;
+}
+#debug-end-battle[hidden] {
+    display: none;
+}
 #scene-flash {
     position: absolute;
     inset: 0;
