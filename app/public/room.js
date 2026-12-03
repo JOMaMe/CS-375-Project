@@ -145,7 +145,7 @@ function syncNavigation(gameState) {
   mapPromise
     ?.then((mapScene) => mapScene.setNavigation({
       current: gameState.map?.current,
-      exits: gameState.map?.exits,
+      frontier: gameState.map?.frontier,
       canSelect: gameState.phase === "explore" && gameState.turn?.currentId === id
     }))
     .catch((error) => {

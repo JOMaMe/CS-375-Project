@@ -319,8 +319,6 @@ function handleDebugEndBattle(socket) {
 // REQUESTS
 // ---------------------------
 
-
-
 app.get("/code", (req, res) => {
   if (!req.query.code) {
     return res.status(400).send("Code is empty");

@@ -54,7 +54,7 @@ function generateDungeon(roomState) {
     roomState.gameState.public.map.dimensions = { height: dungeon.grid.length, width: dungeon.grid[0].length };
     roomState.gameState.public.map.discovered.push(dungeon.startRoom.position);
     roomState.gameState.public.map.frontier.push(...dungeon.startRoom.neighbors.map(neighbor => neighbor.position));
-    roomState.gameState.public.map.exits = dungeon.startRoom.neighbors.map(neighbor => ({ ...neighbor.position }));
+    roomState.gameState.public.map.exits = roomState.gameState.public.map.frontier.map(position => ({ ...position }));
 }
 
 function populateMonsters(dungeon) {
@@ -82,14 +82,20 @@ function moveParty(roomState, playerId, target) {
         return { ok: false, error: "Invalid room position" };
     }
 
+    const key = ({ row, column }) => `${row},${column}`;
     const { grid } = priv.dungeon;
-    const currentRoom = grid[pub.map.current.row]?.[pub.map.current.column];
-    const nextRoom = grid[target.row]?.[target.column];
-    if (!currentRoom || !nextRoom || !currentRoom.neighbors.includes(nextRoom)) {
-        return { ok: false, error: "That room is not connected to the party's room" };
+    const targetKey = key({ row: target.row, column: target.column });
+    const frontierKeys = new Set(pub.map.frontier.map(key));
+    if (!frontierKeys.has(targetKey)) {
+        return { ok: false, error: "That room is not in the party's frontier" };
     }
 
-    const key = ({ row, column }) => `${row},${column}`;
+    const currentRoom = grid[pub.map.current.row]?.[pub.map.current.column];
+    const nextRoom = grid[target.row]?.[target.column];
+    if (!currentRoom || !nextRoom) {
+        return { ok: false, error: "Invalid room position" };
+    }
+
     const position = { ...nextRoom.position };
     pub.map.current = position;
 
@@ -100,16 +106,16 @@ function moveParty(roomState, playerId, target) {
     }
 
     const frontier = pub.map.frontier.filter((p) => !discovered.has(key(p)));
-    const frontierKeys = new Set(frontier.map(key));
+    const nextFrontierKeys = new Set(frontier.map(key));
     for (const neighbor of nextRoom.neighbors) {
         const k = key(neighbor.position);
-        if (!discovered.has(k) && !frontierKeys.has(k)) {
+        if (!discovered.has(k) && !nextFrontierKeys.has(k)) {
             frontier.push({ ...neighbor.position });
-            frontierKeys.add(k);
+            nextFrontierKeys.add(k);
         }
     }
     pub.map.frontier = frontier;
-    pub.map.exits = nextRoom.neighbors.map((neighbor) => ({ ...neighbor.position }));
+    pub.map.exits = pub.map.frontier.map(position => ({ ...position }));
 
     advanceTurn(pub);
 
@@ -152,15 +158,6 @@ function startBattle(gameState, room) {
     gameState.addLog(`${names} ${room.monsters.length > 1 ? "attack" : "attacks"}!`);
 }
 
-if (require.main === module) {
-    const room = new RoomState();
-    room.players.set(1, { id: "player-a" });
-    room.players.set(3, { id: "player-b" });
-    initializeGame(room);
-    console.log(JSON.stringify(room.gameState.public, null, 2));
-    console.log("imposter (private):", room.gameState.private.imposterId);
-}
-
 function endBattle(roomState, outcome) {
     const gameState = roomState.gameState;
     const { public: pub, private: priv } = gameState;
@@ -178,6 +175,15 @@ function endBattle(roomState, outcome) {
     pub.battle = null;
     gameState.addLog(outcome === "victory" ? "The party wins the battle." : "The battle ends.");
     return { ok: true };
+}
+
+if (require.main === module) {
+    const room = new RoomState();
+    room.players.set(1, { id: "player-a" });
+    room.players.set(3, { id: "player-b" });
+    initializeGame(room);
+    console.log(JSON.stringify(room.gameState.public, null, 2));
+    console.log("imposter (private):", room.gameState.private.imposterId);
 }
 
 module.exports = { initializeGame, moveParty, endBattle };

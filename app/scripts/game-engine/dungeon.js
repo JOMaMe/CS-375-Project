@@ -129,7 +129,62 @@ function createDungeon(roomState) {
         }
     }
 
+    addDeadEndComponents(grid, partOneRooms, () => `part-one-${nextRoomId++}`);
+
     return { grid, partOneRooms, partTwoRooms, startRoom, keyRoom, endRoom };
+}
+
+function addDeadEndComponents(grid, partOneRooms, createRoomId) {
+    const existingRooms = [];
+
+    for (const row of grid) {
+        for (const room of row) {
+            if (room !== null) {
+                existingRooms.push(room);
+            }
+        }
+    }
+
+    for (const room of existingRooms) {
+        addDeadEndChain(grid, room, partOneRooms, createRoomId);
+    }
+}
+
+function addDeadEndChain(grid, room, partOneRooms, createRoomId) {
+    let currentRoom = room;
+
+    while (true) {
+        const emptyNeighbors = getGridNeighbors(grid, currentRoom.position)
+            .filter(position => grid[position.row][position.column] === null);
+
+        if (emptyNeighbors.length === 0 || Math.random() < 0.5) {
+            return;
+        }
+
+        shuffle(emptyNeighbors);
+        const position = emptyNeighbors[0];
+        const deadEndRoom = new DungeonRoom(createRoomId(), position, null);
+        grid[position.row][position.column] = deadEndRoom;
+        connectRooms(currentRoom, deadEndRoom);
+        partOneRooms.push(deadEndRoom);
+        currentRoom = deadEndRoom;
+    }
+}
+
+function getGridNeighbors(grid, position) {
+    const neighbors = [
+        { row: position.row - 1, column: position.column },
+        { row: position.row + 1, column: position.column },
+        { row: position.row, column: position.column - 1 },
+        { row: position.row, column: position.column + 1 }
+    ];
+
+    return neighbors.filter(({ row, column }) =>
+        row >= 0 &&
+        row < grid.length &&
+        column >= 0 &&
+        column < grid[row].length
+    );
 }
 
 function getNeighbors(position, map, minRow) {

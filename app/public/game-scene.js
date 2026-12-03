@@ -226,7 +226,7 @@ async function createGameScene(host, statusElement, selectionElement) {
         let sprite;
         if (frames.length > 1) {
           sprite = new AnimatedSprite(frames);
-          sprite.animationSpeed = enemyFps / 60;
+          sprite.animationSpeed = enemyFps / 30;
           sprite.play();
         } else {
           sprite = new Sprite(frames[0]);
@@ -391,11 +391,11 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     const navigationMarks = new Graphics();
     navigationMarks.eventMode = "none";
     let currentKey = null;
-    let exitKeys = new Set();
+    let frontierKeys = new Set();
     let canSelect = false;
 
     function isSelectable(tile) {
-      return canSelect && exitKeys.has(keyByTile.get(tile));
+      return canSelect && frontierKeys.has(keyByTile.get(tile));
     }
 
     function updateTileTint(tile) {
@@ -405,7 +405,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     function drawNavigation() {
       navigationMarks.clear();
       if (canSelect) {
-        for (const key of exitKeys) {
+        for (const key of frontierKeys) {
           const tile = tileByPosition.get(key);
           if (!tile) continue;
           navigationMarks
@@ -435,9 +435,9 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
       drawNavigation();
     }
 
-    function setNavigation({ current, exits, canSelect: selectable }) {
+    function setNavigation({ current, frontier, canSelect: selectable }) {
       currentKey = current ? `${current.row},${current.column}` : null;
-      exitKeys = new Set((exits ?? []).map(({ row, column }) => `${row},${column}`));
+      frontierKeys = new Set((frontier ?? []).map(({ row, column }) => `${row},${column}`));
       canSelect = Boolean(selectable);
       selectedTile = null;
       selectionOutline.visible = false;
