@@ -9,7 +9,7 @@ class Knight extends Character {
     this.abilities = [
       new Ability("Execute", [40, 50, 60], 1, false),
       new Ability("Cleave", [15, 30, 45], 2, false),
-      new Ability("Taunting Strike", [20, 25, 30], 1, false),
+      new Ability("Taunting Strike", [20, 25, 30], 1, "damage"),
     ];
     this.levelUp();
   }

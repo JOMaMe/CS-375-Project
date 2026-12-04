@@ -11,6 +11,10 @@ class Entity {
   rollInitiative() {
     return Math.random() * 100 + this.initiative;
   }
+
+  changeHealth(amount) {
+    this.hp += amount;
+  }
 }
 
 module.exports = { Entity };

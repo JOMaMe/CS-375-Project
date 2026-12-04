@@ -34,7 +34,7 @@ app.use(express.json());
 
 
 const RoomState = require("./scripts/room-state");
-const { initializeGame, moveParty, endBattle } = require("./scripts/game-engine/game-engine");
+const { initializeGame, resolveAction, moveParty, endBattle } = require("./scripts/game-engine/game-engine");
 const rooms = new Map();
 
 const http = require("http");
@@ -47,6 +47,7 @@ const messageHandlers = new Map([
   ["join-room", handleJoinRoom],
   ["start-game", handleStartGame],
   ["move", handleMove],
+  ["action", handleAction],
   ["debug-end-battle", handleDebugEndBattle]
 ]);
 
@@ -296,6 +297,86 @@ function handleMove(socket, message) {
   }
 
   broadcastServerUpdate(socket.roomCode);
+}
+
+function handleAction(socket, message) {
+  const room = rooms.get(socket.roomCode);
+  if (!room || room.status !== 1 || !room.gameState) {
+    socket.send(JSON.stringify({ type: "error", message: "The game has not started" }));
+    return;
+  }
+
+  const gameState = room.gameState.public;
+  if (gameState.phase !== "battle") {
+    socket.send(JSON.stringify({ type: "error", message: "Actions can only be used during battle" }));
+    return;
+  }
+  if (gameState.turn.currentId !== socket.playerId) {
+    socket.send(JSON.stringify({ type: "error", message: "It is not your turn to act" }));
+    return;
+  }
+  if (typeof message.actionName !== "string" || !Array.isArray(message.targets)) {
+    socket.send(JSON.stringify({ type: "error", message: "Invalid action request" }));
+    return;
+  }
+
+  const character = gameState.characters.find((entry) => entry.playerId === socket.playerId);
+  const availableActions = [
+    character?.basicAction,
+    character?.defendAction,
+    ...(character?.abilities ?? []),
+    ...(character?.unlockedAbilities ?? [])
+  ];
+  const action = availableActions.find((entry) => entry?.name === message.actionName);
+  if (!action) {
+    socket.send(JSON.stringify({ type: "error", message: "That action is not available to your character" }));
+    return;
+  }
+  if (message.targets.length !== action.targetCount) {
+    socket.send(JSON.stringify({ type: "error", message: "Incorrect number of action targets" }));
+    return;
+  }
+
+  const seenTargets = new Set();
+  for (const target of message.targets) {
+    if (!target || typeof target.id !== "string") {
+      socket.send(JSON.stringify({ type: "error", message: "Invalid action target" }));
+      return;
+    }
+
+    const targetKey = `${target.type}:${target.id}`;
+    if (seenTargets.has(targetKey)) {
+      socket.send(JSON.stringify({ type: "error", message: "Action targets must be unique" }));
+      return;
+    }
+    seenTargets.add(targetKey);
+
+    const exists = target.type === "character"
+      ? gameState.characters.some((entry) => entry.playerId === target.id)
+      : target.type === "enemy"
+        ? gameState.enemies.some((entry) => entry.id === target.id)
+        : false;
+    if (!exists) {
+      socket.send(JSON.stringify({ type: "error", message: "Action target does not exist" }));
+      return;
+    }
+  }
+
+  const result = resolveAction(room, {
+    playerId: socket.playerId,
+    action,
+    targets: message.targets
+  });
+  if (!result.ok) {
+    socket.send(JSON.stringify({ type: "error", message: result.error }));
+    return;
+  }
+  broadcastServerUpdate(socket.roomCode);
+
+  socket.send(JSON.stringify({
+    type: "action-received",
+    actionName: action.name
+  }));
 }
 
 function handleDebugEndBattle(socket) {

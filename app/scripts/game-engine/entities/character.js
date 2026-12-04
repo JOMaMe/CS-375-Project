@@ -12,7 +12,7 @@ class Character extends Entity {
     this.className = className;
     this.level = level;
     this.xp = xp;
-    this.basicAction = new Ability("Attack", [], 1, false);
+    this.basicAction = new Ability("Attack", [20], 1, "damage-hp");
     this.defendAction = new Ability("Defend", [], 0, true);
     this.unlockedAbilities = [];
     this.abilities = [];

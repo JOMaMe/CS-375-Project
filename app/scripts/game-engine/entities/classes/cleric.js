@@ -7,9 +7,9 @@ class Cleric extends Character {
   constructor(playerId, slot) {
     super(playerId, slot, "Cleric", Cleric.stats);
     this.abilities = [
-      new Ability("Holy Light", [20, 25, 30], 0, false),
-      new Ability("Smite", [20, 30, 40], 1, false),
-      new Ability("Heal", [10, 15, 20], 1, true),
+      new Ability("Holy Light", [20, 25, 30], 0, "healing-and-damage"),
+      new Ability("Smite", [20, 30, 40], 1, "damage"),
+      new Ability("Heal", [10, 15, 20], 1, "healing"),
     ];
     this.levelUp();
   }

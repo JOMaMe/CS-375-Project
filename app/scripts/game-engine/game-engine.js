@@ -68,6 +68,62 @@ function populateMonsters(dungeon) {
     }
 }
 
+function resolveAction(roomState, playerInput) {
+    const gameState = roomState.gameState;
+    const { public: pub, private: priv } = gameState;
+    const position = pub.map.current;
+    const currentRoom = position
+        ? priv.dungeon.grid[position.row]?.[position.column]
+        : null;
+    if (!currentRoom) {
+        return { ok: false, error: "There is no current dungeon room" };
+    }
+
+    const action = playerInput.action;
+    if (!Array.isArray(playerInput.targets)) {
+        return { ok: false, error: "Invalid action targets" };
+    }
+
+    const targets = playerInput.targets.map(({ type, id }) => {
+        if (type === "enemy") {
+            return currentRoom.monsters.find((monster) => monster.id === id);
+        }
+        if (type === "character") {
+            return pub.characters.find((character) => character.playerId === id);
+        }
+        return undefined;
+    });
+    if (targets.some((target) => !target)) {
+        return { ok: false, error: "Action target is not in the current room" };
+    }
+
+    const actor = pub.characters.find((character) => character.playerId === playerInput.playerId);
+    const damage = action.values?.[0] ?? (action.name === "Attack" ? actor?.attack : undefined);
+    if (targets.length > 0 && (!Number.isFinite(damage) || damage < 0)) {
+        return { ok: false, error: "Action does not have a valid damage value" };
+    }
+
+    for (const target of targets) {
+        target.changeHealth(-damage);
+        if ("downed" in target && target.hp <= 0) {
+            target.downed = true;
+        }
+    }
+
+    if (
+        currentRoom.monsters.length > 0 &&
+        currentRoom.monsters.every((monster) => monster.hp <= 0)
+    ) {
+        return endBattle(roomState, "victory");
+    } else if (
+        currentRoom.characters.every((character) => character.hp <= 0)
+    ) {
+        return endBattle(roomState, "defeat");
+    }
+
+    return { ok: true };
+}
+
 function moveParty(roomState, playerId, target) {
     const gameState = roomState.gameState;
     const { public: pub, private: priv } = gameState;
@@ -186,4 +242,4 @@ if (require.main === module) {
     console.log("imposter (private):", room.gameState.private.imposterId);
 }
 
-module.exports = { initializeGame, moveParty, endBattle };
+module.exports = { initializeGame, resolveAction, moveParty, endBattle };
