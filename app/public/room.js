@@ -196,6 +196,7 @@ function startGame(gameState) {
 function renderTurn(gameState) {
   debugEndBattleButton.hidden = gameState.phase !== "battle";
   debugEndBattleButton.disabled = false;
+  renderAbilityButtons(gameState);
 
   scenePromise?.then((scene) => {
     if (!scene) return;
@@ -213,6 +214,24 @@ function renderTurn(gameState) {
       : "Your turn: choose an action.";
   } else {
     banner.textContent = `Waiting for P${current.slot} ${current.className}...`;
+  }
+}
+
+function renderAbilityButtons(gameState) {
+  const character = gameState.characters?.find((player) => player.playerId === id);
+  const abilities = character
+    ? [
+        ...(character.abilities ?? []),
+        ...(character.unlockedAbilities ?? []).slice().reverse()
+      ]
+    : [];
+
+  for (let index = 0; index < 3; index++) {
+    const button = document.getElementById(`ability${index + 1}`);
+    const ability = abilities[index] ?? null;
+    button.textContent = ability?.name ?? `Ability ${index + 1}`;
+    button.disabled = ability === null;
+    button.ability = ability;
   }
 }
 
