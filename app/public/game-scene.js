@@ -1,11 +1,10 @@
 async function createGameScene(host, statusElement, selectionElement) {
   const { Application, Assets, Container, Sprite, AnimatedSprite, Graphics, Text, Texture, Rectangle } = PIXI;
   const gameWindow = host.closest(".game-window");
-  const layout = host.closest(".container");
   const battleBackground = host.querySelector("#battle-bg");
-  const flash = host.querySelector("#scene-flash");
-  if (!gameWindow || !layout || !battleBackground || !flash) {
-    throw new Error("The game scene must be inside .game-window with #battle-bg and #scene-flash.");
+  const fade = host.querySelector("#scene-fade");
+  if (!gameWindow || !battleBackground || !fade) {
+    throw new Error("The game scene must be inside .game-window with #battle-bg and #scene-fade.");
   }
   const app = new Application();
   let resizeObserver;
@@ -168,9 +167,8 @@ async function createGameScene(host, statusElement, selectionElement) {
     const battleTiming = {
       zoomMs: 900,
       zoomScale: 3,
-      flashInMs: 150,
+      fadeOutMs: 400,
       holdMs: 600,
-      expandMs: 600,
       fadeInMs: 800
     };
     const enemyBaseY = 285;
@@ -226,7 +224,7 @@ async function createGameScene(host, statusElement, selectionElement) {
         let sprite;
         if (frames.length > 1) {
           sprite = new AnimatedSprite(frames);
-          sprite.animationSpeed = enemyFps / 30;
+          sprite.animationSpeed = enemyFps / 60;
           sprite.play();
         } else {
           sprite = new Sprite(frames[0]);
@@ -243,8 +241,6 @@ async function createGameScene(host, statusElement, selectionElement) {
       battleBackground.hidden = false;
       spawnEnemies(gameState.enemies);
       setPartyScale(battlePartyScale);
-      layout.style.setProperty("--battle-expand-ms", `${battleTiming.expandMs}ms`);
-      layout.classList.add("battle");
     }
 
     let sceneQueue = Promise.resolve();
@@ -256,8 +252,6 @@ async function createGameScene(host, statusElement, selectionElement) {
     }
 
     function exitBattleLayout() {
-      layout.style.setProperty("--battle-expand-ms", `${battleTiming.expandMs}ms`);
-      layout.classList.remove("battle");
       battleBackground.hidden = true;
       battleBackground.removeAttribute("src");
       enemyLayer.removeChildren().forEach((child) => child.destroy());
@@ -272,13 +266,13 @@ async function createGameScene(host, statusElement, selectionElement) {
 
     async function exitBattle() {
       if (!battleActive) return;
-      await tween(battleTiming.flashInMs, linear, (t) => {
-        flash.style.opacity = t;
+      await tween(battleTiming.fadeOutMs, linear, (t) => {
+        fade.style.opacity = t;
       });
       exitBattleLayout();
-      await wait(Math.max(battleTiming.holdMs, battleTiming.expandMs));
+      await wait(battleTiming.holdMs);
       await tween(battleTiming.fadeInMs, easeOut, (t) => {
-        flash.style.opacity = 1 - t;
+        fade.style.opacity = 1 - t;
       });
       battleActive = false;
     }
@@ -292,18 +286,18 @@ async function createGameScene(host, statusElement, selectionElement) {
         background.scale.set(coverScale * (1 + (battleTiming.zoomScale - 1) * t));
         characterLayer.alpha = 1 - t;
       });
-      await tween(battleTiming.flashInMs, linear, (t) => {
-        flash.style.opacity = t;
+      await tween(battleTiming.fadeOutMs, linear, (t) => {
+        fade.style.opacity = t;
       });
 
       enterBattleLayout(gameState);
       await Promise.all([
-        wait(Math.max(battleTiming.holdMs, battleTiming.expandMs)),
+        wait(battleTiming.holdMs),
         backgroundReady
       ]);
 
       await tween(battleTiming.fadeInMs, easeOut, (t) => {
-        flash.style.opacity = 1 - t;
+        fade.style.opacity = 1 - t;
         characterLayer.alpha = t;
       });
     }
@@ -311,13 +305,10 @@ async function createGameScene(host, statusElement, selectionElement) {
     function showBattleNow(gameState) {
       if (battleActive) return;
       battleActive = true;
-      layout.classList.add("battle-instant");
       loadBattleBackground(gameState.battle?.background);
       enterBattleLayout(gameState);
-      flash.style.opacity = 0;
+      fade.style.opacity = 0;
       characterLayer.alpha = 1;
-      void layout.offsetWidth;
-      layout.classList.remove("battle-instant");
     }
 
     app.stage.eventMode = "static";
