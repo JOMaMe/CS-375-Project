@@ -2,6 +2,7 @@ const roomCode = new URLSearchParams(window.location.search).get("code");
 const roomCodeElement = document.getElementById("room-code");
 const connectionStatus = document.getElementById("connection-status");
 const playersList = document.getElementById("players");
+const returnToMenuButton = document.getElementById("return-to-menu");
 const startButton = document.getElementById("start");
 const waitingRoom = document.getElementById("waiting-room");
 const gameWindow = document.querySelector(".game-window");
@@ -111,6 +112,10 @@ function connect() {
 }
 
 connect();
+
+returnToMenuButton.addEventListener("click", () => {
+  window.location.href = "/";
+});
 
 function renderPlayers(players) {
   playersList.replaceChildren();

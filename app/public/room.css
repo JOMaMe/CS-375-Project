@@ -28,6 +28,15 @@
     font-size: 1rem;
 }
 
+#waiting-room h2 {
+    margin: 1.5rem 0 0.75rem;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px solid var(--line);
+    color: #f4e4cb;
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
 .menu p {
     line-height: 1.5;
 }
@@ -62,11 +71,6 @@
 
 #players li {
     padding: 0.75rem 0;
-    border-bottom: 1px solid var(--line);
-}
-
-#players li:last-child {
-    border-bottom: 0;
 }
 
 #start {
@@ -81,11 +85,28 @@
     transition: background-color 0.3s ease;
 }
 
+#return-to-menu {
+    padding: 0.75rem 1.25rem;
+    border: 0;
+    border-radius: 4px;
+    background: var(--teal);
+    color: #17201c;
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background-color 0.3s ease, transform 0.3s ease;
+}
+
+#return-to-menu:hover {
+    background: var(--teal-hover);
+}
+
 #start:hover {
     background: var(--ember-hover);
 }
 
-#start:focus-visible {
+#start:focus-visible,
+#return-to-menu:focus-visible {
     outline: 3px solid var(--ink);
     outline-offset: 3px;
 }
