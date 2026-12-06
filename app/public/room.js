@@ -11,6 +11,18 @@ let hasJoinedRoom = false;
 let scenePromise;
 let mapPromise;
 let prevGameState = null;
+const music = createMusicPlayer();
+const battleIntroMs = 1300;
+
+music.play("title");
+
+function battleMusic(gameState) {
+  return gameState.battle?.boss ? "boss" : "battle";
+}
+
+function playOverworldMusic() {
+  music.play("overworld");
+}
 
 roomCodeElement.textContent = roomCode ? roomCode.toUpperCase() : "";
 
@@ -187,6 +199,9 @@ function startGame(gameState) {
   }
   if (gameState.phase === "battle") {
     scenePromise?.then((scene) => scene?.showBattle(gameState));
+    music.play(battleMusic(gameState));
+  } else {
+    playOverworldMusic();
   }
   renderTurn(gameState);
 
@@ -254,8 +269,10 @@ function update(gameState) {
 
   if (prevGameState.phase !== "battle" && gameState.phase === "battle") {
     scenePromise?.then((scene) => scene?.playBattleTransition(gameState));
+    music.play(battleMusic(gameState), { fadeOutMs: battleIntroMs });
   } else if (prevGameState.phase === "battle" && gameState.phase !== "battle") {
     scenePromise?.then((scene) => scene?.playBattleExit());
+    music.play("clear", { onEnd: playOverworldMusic });
   }
   syncNavigation(gameState);
   renderTurn(gameState);

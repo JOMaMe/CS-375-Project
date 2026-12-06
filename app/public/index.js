@@ -1,3 +1,5 @@
+createMusicPlayer().play("title");
+
 let messageBox = document.getElementById("message");
 let codeInput = document.getElementById("code");
 
