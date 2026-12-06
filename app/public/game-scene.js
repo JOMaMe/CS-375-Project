@@ -62,7 +62,7 @@ async function createGameScene(host, statusElement, selectionElement) {
     const characterLayer = new Container();
     const effectsLayer = new Container();
     backgroundLayer.eventMode = "none";
-    enemyLayer.eventMode = "none";
+    enemyLayer.eventMode = "passive";
     effectsLayer.eventMode = "none";
     world.addChild(backgroundLayer, enemyLayer, characterLayer, effectsLayer);
     app.stage.addChild(world);
@@ -82,20 +82,59 @@ async function createGameScene(host, statusElement, selectionElement) {
     world.addChild(sceneMask);
     world.mask = sceneMask;
 
-    characterLayer.eventMode = "none";
+    characterLayer.eventMode = "passive";
     const partyBaseY = 425;
     const exploreScale = 2;
     const battlePartyScale = 1.5;
     let partyScale = exploreScale;
     const hoverHeight = 16;
     const partySprites = new Map();
+    const targetSprites = new Map();
+    let targetSelection = null;
     let activeId = null;
+
+    function clearTargetSelection() {
+      if (!targetSelection) return;
+      for (const { sprite } of targetSelection.selected) {
+        sprite.tint = 0xffffff;
+      }
+      targetSelection = null;
+      for (const { sprite } of targetSprites.values()) {
+        sprite.cursor = "default";
+      }
+    }
+
+    function handleTargetTap(entity, sprite) {
+      if (!targetSelection) return;
+      const key = `${entity.type}:${entity.id}`;
+      if (targetSelection.selectedIds.has(key)) return;
+
+      targetSelection.selectedIds.add(key);
+      targetSelection.selected.push({ entity, sprite });
+      sprite.tint = 0xffcf70;
+
+      if (targetSelection.selected.length === targetSelection.targetCount) {
+        const { onComplete, selected } = targetSelection;
+        const targets = selected.map(({ entity: selectedEntity }) => selectedEntity);
+        clearTargetSelection();
+        onComplete(targets);
+      }
+    }
+
+    function registerTargetSprite(type, id, sprite) {
+      const entity = { type, id };
+      sprite.eventMode = "static";
+      sprite.cursor = targetSelection ? "pointer" : "default";
+      sprite.on("pointertap", () => handleTargetTap(entity, sprite));
+      targetSprites.set(`${type}:${id}`, { entity, sprite });
+    }
 
     function createPartyMember(character) {
       const root = new Container();
       const sprite = new Sprite(textures[characterUrl(character.className)]);
       sprite.anchor.set(0.5, 1);
       sprite.scale.set(partyScale);
+      registerTargetSprite("character", character.playerId, sprite);
       const label = new Text({
         text: "",
         style: {
@@ -122,6 +161,7 @@ async function createGameScene(host, statusElement, selectionElement) {
         if (!ids.has(playerId)) {
           entry.root.destroy({ children: true });
           partySprites.delete(playerId);
+          targetSprites.delete(`character:${playerId}`);
         }
       }
 
@@ -151,6 +191,35 @@ async function createGameScene(host, statusElement, selectionElement) {
         entry.label.style.fill = isActive ? 0xffcf70 : 0xffffff;
         entry.root.alpha = character.downed ? 0.35 : 1;
       });
+    };
+
+    app.selectTargets = (targetCount, onComplete) => {
+      if (!Number.isInteger(targetCount) || targetCount < 0 || typeof onComplete !== "function") {
+        throw new Error("Target selection requires a non-negative count and a completion callback.");
+      }
+
+      clearTargetSelection();
+      if (targetCount === 0) {
+        onComplete([]);
+        return true;
+      }
+      if (targetSprites.size < targetCount) {
+        selectionElement.textContent = `There are not enough targets for this action.`;
+        return false;
+      }
+
+      targetSelection = {
+        targetCount,
+        onComplete,
+        selected: [],
+        selectedIds: new Set()
+      };
+      for (const { sprite } of targetSprites.values()) {
+        sprite.cursor = "pointer";
+      }
+      selectionElement.textContent =
+        `Choose ${targetCount} ${targetCount === 1 ? "target" : "targets"} by clicking sprites.`;
+      return true;
     };
 
     let elapsed = 0;
@@ -213,6 +282,9 @@ async function createGameScene(host, statusElement, selectionElement) {
     }
 
     function spawnEnemies(enemies = []) {
+      for (const [key, target] of targetSprites) {
+        if (target.entity.type === "enemy") targetSprites.delete(key);
+      }
       enemyLayer.removeChildren().forEach((child) => child.destroy());
       const spacing = sceneWidth / (enemies.length + 1);
       enemies.forEach((enemy, i) => {
@@ -232,6 +304,7 @@ async function createGameScene(host, statusElement, selectionElement) {
         sprite.anchor.set(0.5, 1);
         sprite.scale.set(enemyScales[enemy.name] ?? 2.5);
         sprite.position.set(spacing * (i + 1), enemyBaseY);
+        registerTargetSprite("enemy", enemy.id, sprite);
         enemyLayer.addChild(sprite);
       });
     }

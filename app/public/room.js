@@ -2,10 +2,18 @@ const roomCode = new URLSearchParams(window.location.search).get("code");
 const roomCodeElement = document.getElementById("room-code");
 const connectionStatus = document.getElementById("connection-status");
 const playersList = document.getElementById("players");
+const returnToMenuButton = document.getElementById("return-to-menu");
 const startButton = document.getElementById("start");
 const waitingRoom = document.getElementById("waiting-room");
 const gameWindow = document.querySelector(".game-window");
 const debugEndBattleButton = document.getElementById("debug-end-battle");
+const actionButtons = [
+  document.getElementById("attack"),
+  document.getElementById("defend"),
+  document.getElementById("ability1"),
+  document.getElementById("ability2"),
+  document.getElementById("ability3")
+];
 let id = "";
 let hasJoinedRoom = false;
 let scenePromise;
@@ -85,6 +93,9 @@ function connect() {
       startGame(message.gameState);
     } else if (message.type === "server-update") {
       update(message.gameState);
+    } else if (message.type === "action-received") {
+      document.getElementById("scene-selection").textContent =
+        `Server received ${message.actionName}.`;
     } else if (message.type === "error") {
       serverError = message.message;
       connectionStatus.textContent = serverError;
@@ -123,6 +134,10 @@ function connect() {
 }
 
 connect();
+
+returnToMenuButton.addEventListener("click", () => {
+  window.location.href = "/";
+});
 
 function renderPlayers(players) {
   playersList.replaceChildren();
@@ -211,6 +226,7 @@ function startGame(gameState) {
 function renderTurn(gameState) {
   debugEndBattleButton.hidden = gameState.phase !== "battle";
   debugEndBattleButton.disabled = false;
+  renderActionButtons(gameState);
 
   scenePromise?.then((scene) => {
     if (!scene) return;
@@ -229,6 +245,73 @@ function renderTurn(gameState) {
   } else {
     banner.textContent = `Waiting for P${current.slot} ${current.className}...`;
   }
+}
+
+function renderActionButtons(gameState) {
+  const character = gameState.characters?.find((player) => player.playerId === id);
+  const abilities = character
+    ? [
+        ...(character.abilities ?? []),
+        ...(character.unlockedAbilities ?? []).slice().reverse()
+      ]
+    : [];
+  const actions = [
+    character?.basicAction,
+    character?.defendAction,
+    ...abilities
+  ];
+  const labels = ["Attack", "Defend", "Ability 1", "Ability 2", "Ability 3"];
+  const canAct = gameState.phase === "battle" && gameState.turn?.currentId === id;
+
+  actionButtons.forEach((button, index) => {
+    const action = actions[index] ?? null;
+    button.textContent = action?.name ?? labels[index];
+    button.disabled = !action || !canAct;
+    button.action = action;
+  });
+}
+
+function chooseAction(action) {
+  if (!action || !prevGameState) return;
+  if (prevGameState.phase !== "battle" || prevGameState.turn?.currentId !== id) {
+    return;
+  }
+  if (!Number.isInteger(action.targetCount) || action.targetCount < 0) {
+    connectionStatus.textContent = `Action ${action.name} has an invalid target count.`;
+    return;
+  }
+
+  const sendAction = (targets) => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      connectionStatus.textContent = "Not connected to the server.";
+      return;
+    }
+
+    socket.send(JSON.stringify({
+      type: "action",
+      actionName: action.name,
+      targets
+    }));
+    document.getElementById("scene-selection").textContent =
+      `Sending ${action.name} to the server...`;
+  };
+
+  if (action.targetCount === 0) {
+    sendAction([]);
+    return;
+  }
+
+  scenePromise
+    ?.then((scene) => {
+      if (!scene) {
+        throw new Error("The game scene is not available for target selection.");
+      }
+      scene.selectTargets(action.targetCount, sendAction);
+    })
+    .catch((error) => {
+      console.error("Could not select action targets:", error);
+      connectionStatus.textContent = error.message;
+    });
 }
 
 function update(gameState) {
@@ -286,6 +369,10 @@ startButton.addEventListener("click", () => {
     return;
   }
   socket.send(JSON.stringify({ type: "start-game" }));
+});
+
+actionButtons.forEach((button) => {
+  button.addEventListener("click", () => chooseAction(button.action));
 });
 
 debugEndBattleButton.addEventListener("click", () => {
