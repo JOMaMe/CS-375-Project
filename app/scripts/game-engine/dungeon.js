@@ -8,6 +8,7 @@ class DungeonRoom {
         this.neighbors = (parent == null) ? [] : [parent];
         this.monsters = [];
         this.rewards = [];
+        this.part = 1;
     }
 
     addAdjacentRoom(room) {
@@ -24,7 +25,7 @@ class DungeonRoom {
 
 }
 
-function createDungeon(roomState) {
+function createDungeon() {
     let grid = Array.from({ length: dungeonHeight }, () => Array(dungeonWidth).fill(null));
     let partOneRooms = [];
     let partTwoRooms = [];
@@ -43,7 +44,9 @@ function createDungeon(roomState) {
     const keyColumn = Math.floor(Math.random() * dungeonWidth);
     grid[middleRow][keyColumn] = new DungeonRoom("key", { row: middleRow, column: keyColumn }, null);
     const keyRoom = grid[middleRow][keyColumn];
-
+    endRoom.part = 2;
+    const partOneBounds = { minRow: middleRow, maxRow: dungeonHeight - 1 };
+    const partTwoBounds = { minRow: 0, maxRow: middleRow - 1 };
 
 
     const reservedPositions = new Set([positionKey(endRoom.position)]);
@@ -69,7 +72,7 @@ function createDungeon(roomState) {
             keyRoom.position,
             firstWaypoint,
             reservedPositions,
-            keyRoom.position.row
+            partOneBounds
         );
         if (firstPath === null) {
             continue;
@@ -90,7 +93,7 @@ function createDungeon(roomState) {
                 keyRoom.position,
                 secondWaypoint,
                 blockedPositions,
-                keyRoom.position.row
+                partOneBounds
             );
             if (secondPath !== null) {
                 paths = [firstPath, secondPath];
@@ -129,33 +132,77 @@ function createDungeon(roomState) {
         }
     }
 
-    addDeadEndComponents(grid, partOneRooms, () => `part-one-${nextRoomId++}`);
+    const partTwoPath = findPartTwoPath(grid, keyRoom.position, endRoom.position, partTwoBounds);
+    if (partTwoPath === null) {
+        return null;
+    }
+
+    const partTwoPathRooms = partTwoPath.map(position => {
+        let room = grid[position.row][position.column];
+        if (room === null) {
+            room = new DungeonRoom(`part-two-${nextRoomId++}`, position, null);
+            room.part = 2;
+            grid[position.row][position.column] = room;
+            partTwoRooms.push(room);
+        }
+        return room;
+    });
+    for (let index = 1; index < partTwoPathRooms.length; index++) {
+        connectRooms(partTwoPathRooms[index - 1], partTwoPathRooms[index]);
+    }
+
+    addDeadEndComponents(grid, partOneRooms, partOneBounds, 1, () => `part-one-${nextRoomId++}`);
+    addDeadEndComponents(grid, partTwoRooms, partTwoBounds, 2, () => `part-two-${nextRoomId++}`);
+    partTwoRooms.push(endRoom);
 
     return { grid, partOneRooms, partTwoRooms, startRoom, keyRoom, endRoom };
 }
 
-function addDeadEndComponents(grid, partOneRooms, createRoomId) {
-    const existingRooms = [];
-
+function findPartTwoPath(grid, startPosition, endPosition, bounds) {
+    const blockedPositions = new Set();
     for (const row of grid) {
         for (const room of row) {
-            if (room !== null) {
-                existingRooms.push(room);
+            if (room !== null && positionKey(room.position) !== positionKey(endPosition)) {
+                blockedPositions.add(positionKey(room.position));
             }
         }
     }
 
-    for (const room of existingRooms) {
-        addDeadEndChain(grid, room, partOneRooms, createRoomId);
+    const waypoints = [];
+    for (let row = bounds.minRow + 1; row <= bounds.maxRow; row++) {
+        for (let column = 0; column < grid[row].length; column++) {
+            if (grid[row][column] === null && column !== endPosition.column) {
+                waypoints.push({ row, column });
+            }
+        }
+    }
+    shuffle(waypoints);
+
+    for (const waypoint of waypoints) {
+        const path = findPathThroughWaypoint(grid, startPosition, endPosition, waypoint, blockedPositions, bounds);
+        if (path !== null) {
+            return path;
+        }
+    }
+    return findPath(grid, startPosition, endPosition, blockedPositions, bounds);
+}
+
+function addDeadEndComponents(grid, rooms, bounds, part, createRoomId) {
+    for (const room of [...rooms]) {
+        addDeadEndChain(grid, room, rooms, bounds, part, createRoomId);
     }
 }
 
-function addDeadEndChain(grid, room, partOneRooms, createRoomId) {
+function addDeadEndChain(grid, room, rooms, bounds, part, createRoomId) {
     let currentRoom = room;
 
     while (true) {
         const emptyNeighbors = getGridNeighbors(grid, currentRoom.position)
-            .filter(position => grid[position.row][position.column] === null);
+            .filter(position =>
+                position.row >= bounds.minRow &&
+                position.row <= bounds.maxRow &&
+                grid[position.row][position.column] === null
+            );
 
         if (emptyNeighbors.length === 0 || Math.random() < 0.5) {
             return;
@@ -164,9 +211,10 @@ function addDeadEndChain(grid, room, partOneRooms, createRoomId) {
         shuffle(emptyNeighbors);
         const position = emptyNeighbors[0];
         const deadEndRoom = new DungeonRoom(createRoomId(), position, null);
+        deadEndRoom.part = part;
         grid[position.row][position.column] = deadEndRoom;
         connectRooms(currentRoom, deadEndRoom);
-        partOneRooms.push(deadEndRoom);
+        rooms.push(deadEndRoom);
         currentRoom = deadEndRoom;
     }
 }
@@ -187,7 +235,7 @@ function getGridNeighbors(grid, position) {
     );
 }
 
-function getNeighbors(position, map, minRow) {
+function getNeighbors(position, map, bounds) {
     const { row, column } = position;
     const adjacentPositions = [
         { row: row - 1, column },
@@ -198,14 +246,15 @@ function getNeighbors(position, map, minRow) {
 
     return adjacentPositions
         .filter(position =>
-            position.row >= minRow &&
+            position.row >= bounds.minRow &&
+            position.row <= bounds.maxRow &&
             position.row < map.length &&
             position.column >= 0 &&
             position.column < map[position.row].length
         );
 }
 
-function findPath(map, startPosition, endPosition, blockedPositions, minRow) {
+function findPath(map, startPosition, endPosition, blockedPositions, bounds) {
     const endKey = positionKey(endPosition);
     const queue = [startPosition];
     const previousPositions = new Map([[positionKey(startPosition), null]]);
@@ -216,7 +265,7 @@ function findPath(map, startPosition, endPosition, blockedPositions, minRow) {
             break;
         }
 
-        const neighbors = getNeighbors(position, map, minRow);
+        const neighbors = getNeighbors(position, map, bounds);
         shuffle(neighbors);
         for (const neighbor of neighbors) {
             const neighborKey = positionKey(neighbor);
@@ -240,14 +289,14 @@ function findPath(map, startPosition, endPosition, blockedPositions, minRow) {
     return path;
 }
 
-function findPathThroughWaypoint(map, startPosition, endPosition, waypoint, blockedPositions, minRow) {
+function findPathThroughWaypoint(map, startPosition, endPosition, waypoint, blockedPositions, bounds) {
     const waypointKey = positionKey(waypoint);
     if (blockedPositions.has(waypointKey)) {
         return null;
     }
 
     const firstLegBlocked = new Set([...blockedPositions, positionKey(endPosition)]);
-    const firstLeg = findPath(map, startPosition, waypoint, firstLegBlocked, minRow);
+    const firstLeg = findPath(map, startPosition, waypoint, firstLegBlocked, bounds);
     if (firstLeg === null) {
         return null;
     }
@@ -257,7 +306,7 @@ function findPathThroughWaypoint(map, startPosition, endPosition, waypoint, bloc
         positionKey(startPosition),
         ...firstLeg.slice(1, -1).map(positionKey),
     ]);
-    const secondLeg = findPath(map, waypoint, endPosition, secondLegBlocked, minRow);
+    const secondLeg = findPath(map, waypoint, endPosition, secondLegBlocked, bounds);
     if (secondLeg === null) {
         return null;
     }

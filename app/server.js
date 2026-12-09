@@ -34,8 +34,19 @@ app.use(express.json());
 
 
 const RoomState = require("./scripts/room-state");
-const { initializeGame, resolveAction, moveParty, endBattle } = require("./scripts/game-engine/game-engine");
+const {
+  initializeGame,
+  resolveAction,
+  runEnemyTurn,
+  isEnemyTurn,
+  moveParty,
+  getPrivateView,
+  debugEndBattle,
+  debugSkipToKey,
+  debugSkipToFinale
+} = require("./scripts/game-engine/game-engine");
 const rooms = new Map();
+const enemyTurnDelayMs = 900;
 
 const http = require("http");
 
@@ -48,7 +59,9 @@ const messageHandlers = new Map([
   ["start-game", handleStartGame],
   ["move", handleMove],
   ["action", handleAction],
-  ["debug-end-battle", handleDebugEndBattle]
+  ["debug-end-battle", (socket) => handleDebug(socket, debugEndBattle)],
+  ["debug-skip-to-key", (socket) => handleDebug(socket, debugSkipToKey)],
+  ["debug-skip-to-finale", (socket) => handleDebug(socket, debugSkipToFinale)]
 ]);
 
 wss.on("connection", (socket, request) => {
@@ -253,6 +266,7 @@ function handleJoinRoom(socket, message) {
     resumed,
     status: room.status,
     gameState: room.status === 1 ? room.gameState.public : null,
+    privateView: room.status === 1 ? getPrivateView(room, player.id) : null,
     players: publicPlayers(room)
   }));
   broadcastPlayers(roomCode);
@@ -266,6 +280,10 @@ function handleStartGame(socket) {
   }
   if (socket.playerId !== room.host) {
     socket.send(JSON.stringify({ type: "error", message: "Only the host can start the game" }));
+    return;
+  }
+  if (room.status === 1) {
+    socket.send(JSON.stringify({ type: "error", message: "The game has already started" }));
     return;
   }
 
@@ -307,7 +325,7 @@ function handleAction(socket, message) {
   }
 
   const gameState = room.gameState.public;
-  if (gameState.phase !== "battle") {
+  if (gameState.phase !== "battle" && gameState.phase !== "finale") {
     socket.send(JSON.stringify({ type: "error", message: "Actions can only be used during battle" }));
     return;
   }
@@ -324,15 +342,19 @@ function handleAction(socket, message) {
   const availableActions = [
     character?.basicAction,
     character?.defendAction,
-    ...(character?.abilities ?? []),
     ...(character?.unlockedAbilities ?? [])
   ];
-  const action = availableActions.find((entry) => entry?.name === message.actionName);
+  const action = typeof message.itemId === "string"
+    ? character?.itemsList.find((item) => item.id === message.itemId)
+    : availableActions.find((entry) => entry?.name === message.actionName);
   if (!action) {
     socket.send(JSON.stringify({ type: "error", message: "That action is not available to your character" }));
     return;
   }
-  if (message.targets.length !== action.targetCount) {
+  const validTargetCount = action.targetCount === 0
+    ? message.targets.length === 0
+    : message.targets.length >= 1 && message.targets.length <= action.targetCount;
+  if (!validTargetCount) {
     socket.send(JSON.stringify({ type: "error", message: "Incorrect number of action targets" }));
     return;
   }
@@ -379,14 +401,14 @@ function handleAction(socket, message) {
   }));
 }
 
-function handleDebugEndBattle(socket) {
+function handleDebug(socket, debugAction) {
   const room = rooms.get(socket.roomCode);
   if (!room || room.status !== 1 || !room.gameState) {
     socket.send(JSON.stringify({ type: "error", message: "The game has not started" }));
     return;
   }
 
-  const result = endBattle(room, "victory");
+  const result = debugAction(room);
   if (!result.ok) {
     socket.send(JSON.stringify({ type: "error", message: result.error }));
     return;
@@ -486,6 +508,34 @@ function broadcastServerUpdate(roomCode) {
       client.send(message);
     }
   }
+
+  sendPrivateViews(room);
+  scheduleEnemyTurn(roomCode);
+}
+
+function sendPrivateViews(room) {
+  for (const player of room.players.values()) {
+    const view = getPrivateView(room, player.id);
+    if (view && player.socket?.readyState === WebSocket.OPEN) {
+      player.socket.send(JSON.stringify({ type: "private-update", view }));
+    }
+  }
+}
+
+function scheduleEnemyTurn(roomCode) {
+  const room = rooms.get(roomCode);
+  if (!room || room.enemyTimer || !isEnemyTurn(room)) {
+    return;
+  }
+
+  room.enemyTimer = setTimeout(() => {
+    room.enemyTimer = null;
+    if (rooms.get(roomCode) !== room || !isEnemyTurn(room)) {
+      return;
+    }
+    runEnemyTurn(room);
+    broadcastServerUpdate(roomCode);
+  }, enemyTurnDelayMs);
 }
 
 function reserveDisconnectedPlayer(socket) {

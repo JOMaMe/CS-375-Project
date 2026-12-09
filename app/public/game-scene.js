@@ -93,6 +93,16 @@ async function createGameScene(host, statusElement, selectionElement) {
     let targetSelection = null;
     let activeId = null;
 
+    function drawHpBar(bar, hp, maxHp, width = 70) {
+      const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+      const color = ratio > 0.5 ? 0x5ad46a : ratio > 0.25 ? 0xf0c040 : 0xe04848;
+      bar.clear()
+        .rect(-width / 2, 0, width, 6)
+        .fill(0x000000)
+        .rect(-width / 2 + 1, 1, (width - 2) * ratio, 4)
+        .fill(color);
+    }
+
     function clearTargetSelection() {
       if (!targetSelection) return;
       for (const { sprite } of targetSelection.selected) {
@@ -101,11 +111,13 @@ async function createGameScene(host, statusElement, selectionElement) {
       targetSelection = null;
       for (const { sprite } of targetSprites.values()) {
         sprite.cursor = "default";
+        sprite.alpha = 1;
       }
     }
 
     function handleTargetTap(entity, sprite) {
       if (!targetSelection) return;
+      if (!targetSelection.filter(entity)) return;
       const key = `${entity.type}:${entity.id}`;
       if (targetSelection.selectedIds.has(key)) return;
 
@@ -135,22 +147,29 @@ async function createGameScene(host, statusElement, selectionElement) {
       sprite.anchor.set(0.5, 1);
       sprite.scale.set(partyScale);
       registerTargetSprite("character", character.playerId, sprite);
+      const label = createLabel();
+      label.y = 1;
+      const hpBar = new Graphics();
+      hpBar.y = 18;
+      root.addChild(sprite, label, hpBar);
+      root.y = partyBaseY;
+      characterLayer.addChild(root);
+      return { root, sprite, label, hpBar, className: character.className };
+    }
+
+    function createLabel() {
       const label = new Text({
         text: "",
         style: {
           fontFamily: "system-ui, sans-serif",
-          fontSize: 14,
+          fontSize: 13,
           fontWeight: "bold",
           fill: 0xffffff,
           stroke: { color: 0x000000, width: 3 }
         }
       });
       label.anchor.set(0.5, 0);
-      label.y = 2;
-      root.addChild(sprite, label);
-      root.y = partyBaseY;
-      characterLayer.addChild(root);
-      return { root, sprite, label, className: character.className };
+      return label;
     }
 
     app.renderParty = (characters = [], turn = {}, myId = null) => {
@@ -159,9 +178,12 @@ async function createGameScene(host, statusElement, selectionElement) {
       const ids = new Set(characters.map((character) => character.playerId));
       for (const [playerId, entry] of partySprites) {
         if (!ids.has(playerId)) {
+          const targetKey = `character:${playerId}`;
+          if (targetSprites.get(targetKey)?.sprite === entry.sprite) {
+            targetSprites.delete(targetKey);
+          }
           entry.root.destroy({ children: true });
           partySprites.delete(playerId);
-          targetSprites.delete(`character:${playerId}`);
         }
       }
 
@@ -185,15 +207,20 @@ async function createGameScene(host, statusElement, selectionElement) {
 
         const isActive = character.playerId === activeId;
         entry.root.x = spacing * (i + 1);
+        targetSprites.set(`character:${character.playerId}`, {
+          entity: { type: "character", id: character.playerId },
+          sprite: entry.sprite
+        });
         entry.label.text =
-          `P${character.slot} ${character.className}` +
+          `P${character.slot} ${character.className} Lv${character.level ?? 1}` +
           (character.playerId === myId ? " (You)" : "");
         entry.label.style.fill = isActive ? 0xffcf70 : 0xffffff;
+        drawHpBar(entry.hpBar, character.hp, character.maxHp);
         entry.root.alpha = character.downed ? 0.35 : 1;
       });
     };
 
-    app.selectTargets = (targetCount, onComplete) => {
+    app.selectTargets = (targetCount, onComplete, filter = () => true) => {
       if (!Number.isInteger(targetCount) || targetCount < 0 || typeof onComplete !== "function") {
         throw new Error("Target selection requires a non-negative count and a completion callback.");
       }
@@ -203,24 +230,37 @@ async function createGameScene(host, statusElement, selectionElement) {
         onComplete([]);
         return true;
       }
-      if (targetSprites.size < targetCount) {
-        selectionElement.textContent = `There are not enough targets for this action.`;
+      const valid = [...targetSprites.values()].filter(({ entity }) => filter(entity));
+      if (valid.length === 0) {
+        selectionElement.textContent = "There are no valid targets for this action.";
         return false;
       }
+      const count = Math.min(targetCount, valid.length);
 
       targetSelection = {
-        targetCount,
+        targetCount: count,
         onComplete,
+        filter,
         selected: [],
         selectedIds: new Set()
       };
-      for (const { sprite } of targetSprites.values()) {
-        sprite.cursor = "pointer";
+      for (const { entity, sprite } of targetSprites.values()) {
+        const ok = filter(entity);
+        sprite.cursor = ok ? "pointer" : "default";
+        if (!ok) sprite.alpha = 0.5;
       }
       selectionElement.textContent =
-        `Choose ${targetCount} ${targetCount === 1 ? "target" : "targets"} by clicking sprites.`;
+        `Choose ${count} ${count === 1 ? "target" : "targets"} by clicking the highlighted sprites (Esc to cancel).`;
       return true;
     };
+
+    app.cancelTargetSelection = () => {
+      const wasSelecting = Boolean(targetSelection);
+      clearTargetSelection();
+      return wasSelecting;
+    };
+
+    app.isSelectingTargets = () => Boolean(targetSelection);
 
     let elapsed = 0;
     app.ticker.add((ticker) => {
@@ -281,33 +321,136 @@ async function createGameScene(host, statusElement, selectionElement) {
       });
     }
 
-    function spawnEnemies(enemies = []) {
+    const enemySprites = new Map();
+    let latestEnemies = null;
+
+    function clearEnemies() {
       for (const [key, target] of targetSprites) {
-        if (target.entity.type === "enemy") targetSprites.delete(key);
+        if ([...enemySprites.values()].some((entry) => entry.sprite === target.sprite)) {
+          targetSprites.delete(key);
+        }
       }
-      enemyLayer.removeChildren().forEach((child) => child.destroy());
+      enemySprites.clear();
+      enemyLayer.removeChildren().forEach((child) => child.destroy({ children: true }));
+    }
+
+    function createEnemySprite(enemy) {
+      if (enemy.className) {
+        const sprite = new Sprite(textures[characterUrl(enemy.className)]);
+        sprite.scale.set(2.2);
+        return sprite;
+      }
+      const frames = enemyFrames[enemy.name];
+      if (!frames) {
+        console.error(`No sprite for enemy ${enemy.name}`);
+        return null;
+      }
+      let sprite;
+      if (frames.length > 1) {
+        sprite = new AnimatedSprite(frames);
+        sprite.animationSpeed = enemyFps / 60;
+        sprite.play();
+      } else {
+        sprite = new Sprite(frames[0]);
+      }
+      sprite.scale.set(enemyScales[enemy.name] ?? 2.5);
+      return sprite;
+    }
+
+    function spawnEnemies(enemies = []) {
+      clearEnemies();
       const spacing = sceneWidth / (enemies.length + 1);
       enemies.forEach((enemy, i) => {
-        const frames = enemyFrames[enemy.name];
-        if (!frames) {
-          console.error(`No sprite for enemy ${enemy.name}`);
-          return;
-        }
-        let sprite;
-        if (frames.length > 1) {
-          sprite = new AnimatedSprite(frames);
-          sprite.animationSpeed = enemyFps / 60;
-          sprite.play();
-        } else {
-          sprite = new Sprite(frames[0]);
-        }
+        const sprite = createEnemySprite(enemy);
+        if (!sprite) return;
         sprite.anchor.set(0.5, 1);
-        sprite.scale.set(enemyScales[enemy.name] ?? 2.5);
-        sprite.position.set(spacing * (i + 1), enemyBaseY);
-        registerTargetSprite("enemy", enemy.id, sprite);
-        enemyLayer.addChild(sprite);
+        if (enemy.className) sprite.scale.x *= -1;
+        const root = new Container();
+        root.position.set(spacing * (i + 1), enemyBaseY);
+        const label = createLabel();
+        label.y = 4;
+        const hpBar = new Graphics();
+        hpBar.y = 21;
+        root.addChild(sprite, label, hpBar);
+        enemyLayer.addChild(root);
+        registerTargetSprite(enemy.targetType ?? "enemy", enemy.id, sprite);
+        enemySprites.set(enemy.id, { root, sprite, label, hpBar });
       });
+      applyEnemyState(enemies);
+      if (latestEnemies) applyEnemyState(latestEnemies);
     }
+
+    function applyEnemyState(enemies = []) {
+      for (const enemy of enemies) {
+        const entry = enemySprites.get(enemy.id);
+        if (!entry) continue;
+        entry.label.text = enemy.label ?? enemy.name;
+        drawHpBar(entry.hpBar, enemy.hp, enemy.maxHp, 90);
+        const out = enemy.downed || enemy.hp <= 0;
+        entry.root.alpha = out ? 0.2 : 1;
+        if (entry.sprite instanceof AnimatedSprite) {
+          if (out) entry.sprite.stop();
+          else if (!entry.sprite.playing) entry.sprite.play();
+        }
+      }
+    }
+
+    app.renderEnemies = (enemies = []) => {
+      latestEnemies = enemies;
+      applyEnemyState(enemies);
+    };
+
+    function spriteWorldPosition(sprite) {
+      const point = world.toLocal(sprite.getGlobalPosition());
+      return { x: point.x, y: point.y - sprite.height };
+    }
+
+    function floatText(text, x, y, color) {
+      const label = new Text({
+        text,
+        style: {
+          fontFamily: "system-ui, sans-serif",
+          fontSize: 22,
+          fontWeight: "bold",
+          fill: color,
+          stroke: { color: 0x000000, width: 4 }
+        }
+      });
+      label.anchor.set(0.5);
+      label.position.set(x, y);
+      effectsLayer.addChild(label);
+      tween(1100, easeOut, (t) => {
+        label.y = y - 40 * t;
+        label.alpha = 1 - t * t;
+      }).then(() => label.destroy());
+    }
+
+    function flash(sprite, color) {
+      sprite.tint = color;
+      setTimeout(() => {
+        if (!sprite.destroyed) sprite.tint = 0xffffff;
+      }, 250);
+    }
+
+    const eventStyles = {
+      damage: { color: 0xff5a5a, prefix: "-" },
+      heal: { color: 0x6cff8a, prefix: "+" },
+      revive: { color: 0xfff27a, prefix: "Revived +" },
+      buff: { color: 0x9fd0ff, prefix: "ATK +" },
+      defend: { color: 0x9fd0ff, prefix: "Defend" }
+    };
+
+    app.playEvent = (event) => {
+      for (const result of event?.results ?? []) {
+        const target = targetSprites.get(`${result.type}:${result.id}`);
+        if (!target || target.sprite.destroyed) continue;
+        const style = eventStyles[result.kind] ?? eventStyles.damage;
+        const { x, y } = spriteWorldPosition(target.sprite);
+        const text = result.kind === "defend" ? style.prefix : `${style.prefix}${result.amount}`;
+        floatText(text, x, y, style.color);
+        flash(target.sprite, style.color);
+      }
+    };
 
     function enterBattleLayout(gameState) {
       background.visible = false;
@@ -327,7 +470,8 @@ async function createGameScene(host, statusElement, selectionElement) {
     function exitBattleLayout() {
       battleBackground.hidden = true;
       battleBackground.removeAttribute("src");
-      enemyLayer.removeChildren().forEach((child) => child.destroy());
+      clearEnemies();
+      latestEnemies = null;
       background.scale.set(coverScale);
       background.visible = true;
       setPartyScale(exploreScale);
@@ -454,6 +598,11 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     selectionOutline.eventMode = "none";
     const navigationMarks = new Graphics();
     navigationMarks.eventMode = "none";
+    const secretLines = new Graphics();
+    secretLines.eventMode = "none";
+    let secretRooms = [];
+    let secretKeys = new Set();
+    let secretEndKey = null;
     let currentKey = null;
     let frontierKeys = new Set();
     let canSelect = false;
@@ -489,6 +638,34 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
           )
           .fill(0xffcf70);
       }
+    }
+
+    function drawSecretLines() {
+      secretLines.clear();
+      const center = (position) => {
+        const tile = tileByPosition.get(`${position.row},${position.column}`);
+        return tile ? { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 } : null;
+      };
+      for (const room of secretRooms) {
+        const from = center(room.position);
+        if (!from) continue;
+        for (const neighbor of room.neighbors) {
+          const fromKey = `${room.position.row},${room.position.column}`;
+          const toKey = `${neighbor.row},${neighbor.column}`;
+          if (fromKey > toKey) continue;
+          const to = center(neighbor);
+          if (!to) continue;
+          secretLines.moveTo(from.x, from.y).lineTo(to.x, to.y);
+        }
+      }
+      secretLines.stroke({ width: 2, color: 0xc58bff, alpha: 0.7 });
+    }
+
+    function setSecretMap(fullMap) {
+      secretRooms = fullMap?.rooms ?? [];
+      secretKeys = new Set(secretRooms.map(({ position }) => `${position.row},${position.column}`));
+      secretEndKey = fullMap?.endRoom ? `${fullMap.endRoom.row},${fullMap.endRoom.column}` : null;
+      drawSecretLines();
     }
 
     function refreshNavigation() {
@@ -546,6 +723,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
       }
     }
     app.stage.addChild(grid);
+    app.stage.addChild(secretLines);
     app.stage.addChild(navigationMarks);
     app.stage.addChild(selectionOutline);
     app.stage.eventMode = "static";
@@ -594,7 +772,11 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
           ? 0x0000ff
           : frontier.has(key)
             ? 0xadd8e6
-            : 0x000000;
+            : key === secretEndKey
+              ? 0xb3264f
+              : secretKeys.has(key)
+                ? 0x3b2650
+                : 0x000000;
         tileColors.set(tile, color);
         updateTileTint(tile);
       }
@@ -610,6 +792,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     app.updateMap = updateMap;
     app.updateMapTiles = updateMapTiles;
     app.setNavigation = setNavigation;
+    app.setSecretMap = setSecretMap;
 
     app.canvas.setAttribute("role", "img");
     app.canvas.setAttribute("aria-label", `Dungeon map with ${rows} rows and ${columns} columns.`);
@@ -646,6 +829,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
         tile.height = tileSize;
       }
       if (selectedTile) selectTile(selectedTile);
+      drawSecretLines();
       drawNavigation();
     }
 

@@ -20,10 +20,23 @@
 
 <div class="game-window" hidden>
     <div class="container">
-        <div class="rendering-window" id="game-scene" aria-label="Dungeon scene preview">
+        <div class="rendering-window" id="game-scene" aria-label="Dungeon scene">
             <img id="battle-bg" alt="" hidden>
             <div id="scene-fade" aria-hidden="true"></div>
-            <button id="debug-end-battle" type="button" hidden>End battle (debug)</button>
+            <ol id="turn-order" aria-label="Battle turn order" hidden></ol>
+            <p id="role-banner" hidden>You are the <strong>IMPOSTER</strong>. You can see the whole map; lead the party astray.</p>
+            <p id="announcement" role="status" hidden></p>
+            <div id="debug-tools">
+                <button id="debug-end-battle" type="button" hidden>End battle (debug)</button>
+                <button id="debug-skip-key" type="button" hidden>Skip to key (debug)</button>
+                <button id="debug-skip-finale" type="button" hidden>Skip to finale (debug)</button>
+            </div>
+            <div id="game-over" role="dialog" aria-labelledby="game-over-title" hidden>
+                <h2 id="game-over-title"></h2>
+                <p id="game-over-text"></p>
+                <p id="game-over-imposter"></p>
+                <button id="game-over-menu" type="button">Return to Main Menu</button>
+            </div>
         </div>
         <div id="map" class="menu">Map Menu</div>
         <div id="bottom-bar">
@@ -34,12 +47,15 @@
                 <button id="ability2">Ability 2</button>
                 <button id="ability3">Ability 3</button>
             </div>
-            <div id="inventory" class="menu">Inventory Bar</div>
+            <div id="inventory" class="menu">
+                <p id="hero-stats"></p>
+                <div id="items" aria-label="Items"></div>
+            </div>
         </div>
         <div id="stats" class="menu">
-            <h2>Scene preview</h2>
-            <p id="scene-status" role="status">Waiting for the scene.</p>
             <p id="scene-selection" role="status">Waiting for the first turn.</p>
+            <ul id="game-log" aria-label="Game log"></ul>
+            <p id="scene-status" hidden>Waiting for the scene.</p>
         </div>
     </div>
 </div>

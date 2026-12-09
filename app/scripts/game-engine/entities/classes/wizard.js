@@ -7,9 +7,9 @@ class Wizard extends Character {
   constructor(playerId, slot) {
     super(playerId, slot, "Wizard", Wizard.stats);
     this.abilities = [
-      new Ability("Fireball", [30, 40, 50], 1, false),
-      new Ability("Haste", [40, 50, 60], 1, false),
-      new Ability("Lightning Bolt", [15, 20, 25], 1, false),
+      new Ability("Fireball", [20, 26, 32], 1, "damage"),
+      new Ability("Haste", [8, 10, 12], 1, "buff"),
+      new Ability("Lightning Bolt", [15, 20, 25], 1, "damage"),
     ];
     this.levelUp();
   }

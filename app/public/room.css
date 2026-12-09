@@ -228,29 +228,210 @@
 #battle-bg[hidden] {
     display: none;
 }
-#debug-end-battle {
+#debug-tools {
     position: absolute;
     top: 0.5rem;
     right: 0.5rem;
     z-index: 3;
-    padding: 0.4rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.35rem;
+}
+#debug-tools button {
+    padding: 0.3rem 0.6rem;
     border: 0;
     border-radius: 4px;
     background: var(--ember);
     color: #17201c;
     font: inherit;
+    font-size: 0.75rem;
     font-weight: bold;
+    opacity: 0.75;
     cursor: pointer;
 }
-#debug-end-battle:hover {
+#debug-tools button:hover {
     background: var(--ember-hover);
+    opacity: 1;
 }
-#debug-end-battle:focus-visible {
+#debug-tools button:focus-visible {
     outline: 3px solid var(--ink);
     outline-offset: 3px;
 }
-#debug-end-battle[hidden] {
+#debug-tools button[hidden] {
     display: none;
+}
+#turn-order {
+    position: absolute;
+    top: 0.5rem;
+    left: 50%;
+    z-index: 3;
+    display: flex;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    transform: translateX(-50%);
+}
+#turn-order[hidden] {
+    display: none;
+}
+#turn-order li {
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+#turn-order li.enemy {
+    color: #ffb3a1;
+}
+#turn-order li.current {
+    border-color: #ffcf70;
+    background: #ffcf70;
+    color: #17201c;
+    font-weight: bold;
+}
+#turn-order li.out {
+    opacity: 0.4;
+    text-decoration: line-through;
+}
+#role-banner {
+    position: absolute;
+    top: 3rem;
+    left: 0.5rem;
+    z-index: 3;
+    max-width: 15rem;
+    margin: 0;
+    padding: 0.35rem 0.8rem;
+    border: 1px solid #c58bff;
+    border-radius: 6px;
+    background: rgba(48, 18, 70, 0.9);
+    color: #ecd9ff;
+    font-size: 0.8rem;
+}
+#role-banner[hidden],
+#announcement[hidden],
+#game-over[hidden] {
+    display: none;
+}
+#announcement {
+    position: absolute;
+    top: 38%;
+    left: 50%;
+    z-index: 4;
+    max-width: 80%;
+    margin: 0;
+    padding: 1rem 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(10, 6, 14, 0.88);
+    color: #f4e4cb;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(1rem, 2vw, 1.6rem);
+    text-align: center;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+#announcement.imposter {
+    border-color: #c58bff;
+    color: #ecd9ff;
+}
+#game-over {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 2rem;
+    background: rgba(5, 5, 8, 0.82);
+    text-align: center;
+}
+#game-over h2 {
+    margin: 0;
+    color: #f4e4cb;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(1.6rem, 4vw, 3rem);
+}
+#game-over p {
+    margin: 0;
+    color: var(--ink);
+}
+#game-over-menu {
+    margin-top: 1rem;
+    padding: 0.75rem 1.25rem;
+    border: 0;
+    border-radius: 4px;
+    background: var(--teal);
+    color: #17201c;
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+#game-over-menu:hover {
+    background: var(--teal-hover);
+}
+#inventory {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.6rem 0.75rem;
+    overflow: auto;
+}
+#hero-stats {
+    margin: 0;
+    font-size: 0.85rem;
+}
+#items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+#items button {
+    padding: 0.3rem 0.6rem;
+    border: 1px solid rgba(255, 207, 112, 0.5);
+    border-radius: 6px;
+    background: linear-gradient(180deg, #b48a3c, #7d5e24);
+    color: #fff6e0;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: bold;
+    cursor: pointer;
+}
+#items button:disabled {
+    border-color: var(--line);
+    background: rgba(241, 238, 228, 0.08);
+    color: var(--muted);
+    cursor: not-allowed;
+}
+#items .empty {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+#scene-selection {
+    margin: 0 0 0.4rem;
+    color: #ffcf70;
+    font-weight: bold;
+    font-size: 0.85rem;
+}
+#game-log {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+#game-log li {
+    padding: 0.15rem 0;
+    border-bottom: 1px solid rgba(220, 226, 207, 0.08);
+    color: var(--muted);
+}
+#game-log li:last-child {
+    color: var(--ink);
 }
 #scene-fade {
     position: absolute;
@@ -262,6 +443,7 @@
 }
 #stats {
     overflow: auto;
+    padding: 0.6rem 0.75rem;
 }
 .scene-target {
     display: block;

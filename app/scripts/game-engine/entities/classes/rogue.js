@@ -7,9 +7,9 @@ class Rogue extends Character {
   constructor(playerId, slot) {
     super(playerId, slot, "Rogue", Rogue.stats);
     this.abilities = [
-      new Ability("Stun", [40, 50, 60], 1, false),
-      new Ability("Distract", [40, 50, 60], 1, false),
-      new Ability("Sneak Attack", [15, 20, 25], 1, false),
+      new Ability("Stun", [18, 24, 30], 1, "damage"),
+      new Ability("Distract", [14, 18, 22], 2, "damage"),
+      new Ability("Sneak Attack", [15, 20, 25], 1, "damage"),
     ];
     this.levelUp();
   }
