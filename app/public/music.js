@@ -16,9 +16,41 @@ const MUSIC_LIBRARY = {
 };
 
 function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 800 } = {}) {
+  const resumeKey = "music-resume";
+  const resumeWindowMs = 15000;
+  const resumeFadeMs = 150;
   let current = null;
   let blocked = null;
   const lastPlayed = new Map();
+
+  function takeResumePoint(category) {
+    let saved = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(resumeKey));
+    } catch {
+      saved = null;
+    }
+    sessionStorage.removeItem(resumeKey);
+    if (
+      !saved ||
+      saved.category !== category ||
+      !MUSIC_LIBRARY[category].tracks.includes(saved.track) ||
+      Date.now() - saved.savedAt > resumeWindowMs
+    ) {
+      return null;
+    }
+    return saved;
+  }
+
+  function saveResumePoint() {
+    if (!current) return;
+    sessionStorage.setItem(resumeKey, JSON.stringify({
+      category: current.category,
+      track: current.track,
+      time: current.audio.currentTime,
+      savedAt: Date.now()
+    }));
+  }
 
   function pickTrack(category) {
     const { tracks } = MUSIC_LIBRARY[category];
@@ -56,7 +88,7 @@ function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 
 
   function attemptPlay(entry) {
     entry.audio.play()
-      .then(() => fade(entry, volume, fadeMs))
+      .then(() => fade(entry, volume, entry.fadeInMs))
       .catch((error) => {
         if (error.name === "NotAllowedError") {
           blocked = entry;
@@ -70,11 +102,24 @@ function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 
     const { mode } = MUSIC_LIBRARY[category];
     if (current) release(current, fadeOutMs);
 
-    const audio = new Audio(`${basePath}${encodeURIComponent(pickTrack(category))}.mp3`);
+    const resume = takeResumePoint(category);
+    const track = resume ? resume.track : pickTrack(category);
+    lastPlayed.set(category, track);
+
+    const audio = new Audio(`${basePath}${encodeURIComponent(track)}.mp3`);
     audio.loop = mode === "loop";
     audio.volume = 0;
-    const entry = { audio, category, fadeTimer: null };
+    const entry = { audio, category, track, fadeTimer: null, fadeInMs: resume ? resumeFadeMs : fadeMs };
     current = entry;
+
+    if (resume) {
+      audio.addEventListener("loadedmetadata", () => {
+        const { duration } = audio;
+        audio.currentTime = Number.isFinite(duration) && duration > 0
+          ? resume.time % duration
+          : resume.time;
+      }, { once: true });
+    }
 
     audio.addEventListener("ended", () => {
       if (current !== entry) return;
@@ -112,6 +157,7 @@ function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 
   };
   window.addEventListener("pointerdown", unlock);
   window.addEventListener("keydown", unlock);
+  window.addEventListener("pagehide", saveResumePoint);
 
   return { play, stop };
 }
