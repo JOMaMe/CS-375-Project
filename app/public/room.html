@@ -22,6 +22,7 @@
     <div class="container">
         <div class="rendering-window" id="game-scene" aria-label="Dungeon scene">
             <img id="battle-bg" alt="" hidden>
+            <p id="scene-selection" role="status" hidden>Waiting for the first turn.</p>
             <div id="scene-fade" aria-hidden="true"></div>
             <ol id="turn-order" aria-label="Battle turn order" hidden></ol>
             <p id="role-banner" hidden>You are the <strong>IMPOSTER</strong>. You can see the whole map; lead the party astray.</p>
@@ -53,7 +54,6 @@
             </div>
         </div>
         <div id="stats" class="menu">
-            <p id="scene-selection" role="status">Waiting for the first turn.</p>
             <ul id="game-log" aria-label="Game log"></ul>
             <p id="scene-status" hidden>Waiting for the scene.</p>
         </div>

@@ -45,6 +45,7 @@ let prevGameState = null;
 let privateView = null;
 let lastEventSeq = 0;
 let announcementTimer = null;
+let connectionStatusInterval = null;
 const music = createMusicPlayer();
 
 const isBattlePhase = (phase) => phase === "battle" || phase === "finale";
@@ -69,9 +70,20 @@ const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 let socket;
 let retryAttempt = 0;
 
+function showConnectionStatus(message) {
+  connectionStatus.hidden = false;
+  connectionStatus.textContent = message;
+  if (connectionStatusInterval) clearInterval(connectionStatusInterval);
+  connectionStatusInterval = setInterval(() => {
+    connectionStatus.hidden = true;
+    clearInterval(connectionStatusInterval);
+    connectionStatusInterval = null;
+  }, 5000);
+}
+
 function send(message) {
   if (!socket || socket.readyState !== WebSocket.OPEN) {
-    connectionStatus.textContent = "Not connected to the server.";
+    showConnectionStatus("Not connected to the server.");
     return false;
   }
   socket.send(JSON.stringify(message));
@@ -84,7 +96,7 @@ function connect() {
   let serverError = "";
 
   connection.addEventListener("open", () => {
-    connectionStatus.textContent = "Connected. Checking room...";
+    showConnectionStatus("Connected. Checking room...");
     connection.send(JSON.stringify({
       type: "join-room",
       code: roomCode
@@ -97,7 +109,7 @@ function connect() {
       message = JSON.parse(event.data);
     } catch (error) {
       console.error("Received an invalid server message:", error);
-      connectionStatus.textContent = "Received an invalid response from the server.";
+      showConnectionStatus("Received an invalid response from the server.");
       return;
     }
 
@@ -114,13 +126,11 @@ function connect() {
       renderPlayers(message.players);
 
       if (message.resumed) {
-        connectionStatus.textContent = `Reconnected to room ${message.code}.`;
+        showConnectionStatus(`Reconnected to room ${message.code}.`);
       } else if (wasReconnecting && previousId !== id) {
-        connectionStatus.textContent =
-          "Your previous session was not restored. You joined as a new player.";
+        showConnectionStatus("Your previous session was not restored. You joined as a new player.");
       } else {
-        connectionStatus.textContent =
-          `Joined room ${message.code} as ${isHost ? "host" : "player"}.`;
+        showConnectionStatus(`Joined room ${message.code} as ${isHost ? "host" : "player"}.`);
       }
 
       hasJoinedRoom = true;
@@ -145,7 +155,7 @@ function connect() {
       return;
     } else if (message.type === "error") {
       serverError = message.message;
-      connectionStatus.textContent = serverError;
+      showConnectionStatus(serverError);
       if (prevGameState) {
         syncNavigation(prevGameState);
         renderTurn(prevGameState);
@@ -158,14 +168,12 @@ function connect() {
     startButton.disabled = true;
 
     if (event.code === 4001) {
-      connectionStatus.textContent =
-        "This room was opened in another tab. This tab has been disconnected.";
+      showConnectionStatus("This room was opened in another tab. This tab has been disconnected.");
       return;
     }
 
     if (event.code === 1008) {
-      connectionStatus.textContent =
-        serverError || "The server rejected the connection.";
+      showConnectionStatus(serverError || "The server rejected the connection.");
       return;
     }
 
@@ -173,8 +181,7 @@ function connect() {
     const delay = Math.min(30000, baseDelay * (0.8 + Math.random() * 0.4));
     retryAttempt = Math.min(retryAttempt + 1, 5);
 
-    connectionStatus.textContent =
-      `Disconnected. Retrying in about ${Math.ceil(delay / 1000)} seconds...`;
+    showConnectionStatus(`Disconnected. Retrying in about ${Math.ceil(delay / 1000)} seconds...`);
     setTimeout(connect, delay);
   });
 
@@ -412,6 +419,7 @@ function renderAll(gameState) {
 
 function renderTurn(gameState) {
   renderActionButtons(gameState);
+  banner.hidden = gameState.phase !== "explore";
 
   withScene((scene) => {
     scene.renderParty(sceneParty(gameState), gameState.turn, id);
@@ -623,7 +631,7 @@ function chooseAction(action) {
     })
     .catch((error) => {
       console.error("Could not select action targets:", error);
-      connectionStatus.textContent = error.message;
+      showConnectionStatus(error.message);
     });
 }
 
