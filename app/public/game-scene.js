@@ -812,7 +812,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
       app.stage.hitArea = app.screen;
 
       const gap = 2;
-      const padding = 8;
+      const padding = 4;
       const tileSize = Math.max(1, Math.floor(Math.min(
         (width - padding * 2 - gap * (columns - 1)) / columns,
         (height - padding * 2 - gap * (rows - 1)) / rows

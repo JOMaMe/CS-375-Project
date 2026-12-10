@@ -468,6 +468,7 @@
 #map {
     grid-area: map;
     overflow: hidden;
+    padding: 1%;
 }
 #map canvas {
     display: block;
