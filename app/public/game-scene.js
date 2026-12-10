@@ -87,6 +87,7 @@ async function createGameScene(host, statusElement, selectionElement) {
     const exploreScale = 2;
     const battlePartyScale = 1.5;
     let partyScale = exploreScale;
+    const partySpriteOffsetY = 8;
     const hoverHeight = 16;
     const partySprites = new Map();
     const targetSprites = new Map();
@@ -145,6 +146,7 @@ async function createGameScene(host, statusElement, selectionElement) {
       const root = new Container();
       const sprite = new Sprite(textures[characterUrl(character.className)]);
       sprite.anchor.set(0.5, 1);
+      sprite.y = partySpriteOffsetY;
       sprite.scale.set(partyScale);
       registerTargetSprite("character", character.playerId, sprite);
       const label = createLabel();
@@ -267,8 +269,8 @@ async function createGameScene(host, statusElement, selectionElement) {
       elapsed += ticker.deltaMS / 1000;
       for (const [playerId, entry] of partySprites) {
         const target = playerId === activeId
-          ? -hoverHeight - Math.sin(elapsed * 4) * 4
-          : 0;
+          ? partySpriteOffsetY - hoverHeight - Math.sin(elapsed * 4) * 4
+          : partySpriteOffsetY;
         entry.sprite.y += (target - entry.sprite.y) * 0.2;
       }
     });
@@ -368,9 +370,9 @@ async function createGameScene(host, statusElement, selectionElement) {
         const root = new Container();
         root.position.set(spacing * (i + 1), enemyBaseY);
         const label = createLabel();
-        label.y = 4;
+        label.y = -30;
         const hpBar = new Graphics();
-        hpBar.y = 21;
+        hpBar.y = -10;
         root.addChild(sprite, label, hpBar);
         enemyLayer.addChild(root);
         registerTargetSprite(enemy.targetType ?? "enemy", enemy.id, sprite);
