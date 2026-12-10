@@ -54,9 +54,23 @@ const { WebSocket, WebSocketServer } = require("ws");
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
+const musicLibrary = {
+  title: { tracks: ["Title"], mode: "loop" },
+  overworld: { tracks: ["Overworld1", "Overworld2", "Overworld3", "Overworld4", "Overworld5"], mode: "shuffle" },
+  battle: { tracks: ["Battle1", "Battle2", "Battle3", "Battle4"], mode: "loop" },
+  boss: { tracks: ["Boss1", "Boss2", "Boss3"], mode: "loop" },
+  clear: { tracks: ["Clear"], mode: "once" },
+  finalBoss: { tracks: ["Final Boss"], mode: "loop" },
+  imposter1: { tracks: ["Imposter1"], mode: "loop" },
+  evil: { tracks: ["Evil1", "Evil2"], mode: "loop" },
+  credits: { tracks: ["Credits"], mode: "once" },
+  gameOver: { tracks: ["game-over"], mode: "once" }
+};
+
 const messageHandlers = new Map([
   ["join-room", handleJoinRoom],
   ["start-game", handleStartGame],
+  ["next-music", handleNextMusic],
   ["move", handleMove],
   ["action", handleAction],
   ["debug-end-battle", (socket) => handleDebug(socket, debugEndBattle)],
@@ -266,6 +280,7 @@ function handleJoinRoom(socket, message) {
     resumed,
     status: room.status,
     gameState: room.status === 1 ? room.gameState.public : null,
+    music: getRoomMusic(room, player.id),
     privateView: room.status === 1 ? getPrivateView(room, player.id) : null,
     players: publicPlayers(room)
   }));
@@ -290,13 +305,54 @@ function handleStartGame(socket) {
   initializeGame(room);
 
   room.status = 1;
-  const message = JSON.stringify({
-    type: "game-started",
-    gameState: room.gameState.public
-  });
   for (const client of wss.clients) {
     if (client.roomCode === socket.roomCode && client.readyState === WebSocket.OPEN) {
-      client.send(message);
+      client.send(JSON.stringify({
+        type: "game-started",
+        gameState: room.gameState.public,
+        music: getRoomMusic(room, client.playerId)
+      }));
+    }
+  }
+}
+
+function handleNextMusic(socket, message) {
+  const room = rooms.get(socket.roomCode);
+  if (!room || room.status !== 1 || !room.gameState) {
+    return;
+  }
+
+  const current = room.musicSelections.get(socket.playerId);
+  if (!current || current.src !== message.currentSrc || !current.advanceOnEnd) {
+    return;
+  }
+
+  const category = current.category;
+  const listeners = Array.from(room.musicSelections, ([playerId, selection]) => ({
+    playerId,
+    selection
+  })).filter(({ selection }) =>
+    selection.category === category && selection.src === current.src
+  );
+
+  if (category === "clear") {
+    for (const { playerId } of listeners) {
+      getRoomMusic(room, playerId, { advance: true });
+    }
+  } else {
+    getRoomMusic(room, socket.playerId, { advance: true });
+  }
+
+  for (const client of wss.clients) {
+    if (client.roomCode !== socket.roomCode || client.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    const music = room.musicSelections.get(client.playerId);
+    if (listeners.some(({ playerId }) => playerId === client.playerId) && music) {
+      client.send(JSON.stringify({
+        type: "music-track",
+        music: publicMusicSelection(music)
+      }));
     }
   }
 }
@@ -474,6 +530,105 @@ function publicPlayers(room) {
   return Array.from(room.players, ([slot, player]) => [slot, player.id]);
 }
 
+function getRoomMusic(room, playerId, { advance = false } = {}) {
+  if (room.status !== 1 || !room.gameState) {
+    return {
+      src: "/assets/music/Title.mp3",
+      mode: "loop",
+      advanceOnEnd: false,
+      fadeOutMs: 800
+    };
+  }
+
+  const gameState = room.gameState.public;
+  const isImposter = room.gameState.private.imposterId === playerId;
+  let category;
+
+  if (gameState.phase === "gameover") {
+    const outcome = gameState.outcome?.winner;
+    const won = (outcome === "party" && !isImposter) || (outcome === "imposter" && isImposter);
+    category = won ? "credits" : "gameOver";
+  } else if (gameState.phase === "finale") {
+    category = "finalBoss";
+  } else if (gameState.phase === "battle") {
+    category = gameState.battle?.boss ? "boss" : "battle";
+  } else if (gameState.part === 2) {
+    category = "evil";
+  } else {
+    category = "overworld";
+  }
+
+  const selection = room.musicSelections.get(playerId);
+  const isExplorationMusic = ["overworld", "evil"].includes(category);
+
+  if (advance && selection?.category === "clear") {
+    return publicMusicSelection(chooseMusic(room, playerId, category));
+  } else if (advance && selection?.mode === "shuffle" && selection.category === category) {
+    return publicMusicSelection(chooseMusic(room, playerId, category, { advance: true }));
+  } else if (!advance && selection?.category === "clear" && isExplorationMusic) {
+    return publicMusicSelection(selection);
+  } else if (!selection || selection.category !== category) {
+    const leavingBattle = selection &&
+      ["battle", "boss", "finalBoss"].includes(selection.category) &&
+      isExplorationMusic;
+    return publicMusicSelection(chooseMusic(
+      room,
+      playerId,
+      leavingBattle ? "clear" : category
+    ));
+  }
+
+  return publicMusicSelection(selection);
+}
+
+function publicMusicSelection(selection) {
+  const { src, mode, advanceOnEnd, fadeOutMs } = selection;
+  return { src, mode, advanceOnEnd, fadeOutMs };
+}
+
+function chooseMusic(room, playerId, category, { advance = false } = {}) {
+  const previous = room.musicSelections.get(playerId);
+  const activeCategory = Array.from(room.musicSelections.values())
+    .some((selection) => selection.category === category);
+  let shared = room.musicTracks.get(category);
+
+  if (advance || !shared || !activeCategory) {
+    const { tracks, mode } = musicLibrary[category];
+    const previousTrack = room.musicLastTracks.get(category);
+    const options = tracks.length > 1
+      ? tracks.filter((track) => track !== previousTrack)
+      : tracks;
+    const track = options[Math.floor(Math.random() * options.length)];
+    shared = {
+      category,
+      track,
+      src: `/assets/music/${encodeURIComponent(track)}.mp3`,
+      mode,
+      advanceOnEnd: mode === "shuffle" || category === "clear"
+    };
+    room.musicTracks.set(category, shared);
+    room.musicLastTracks.set(category, track);
+
+    if (advance) {
+      for (const [activePlayerId, selection] of room.musicSelections) {
+        if (selection.category === category) {
+          room.musicSelections.set(activePlayerId, { ...shared, fadeOutMs: 800 });
+        }
+      }
+    }
+  }
+
+  const selection = {
+    ...shared,
+    fadeOutMs: ["battle", "boss", "finalBoss"].includes(category) &&
+      previous && !["battle", "boss", "finalBoss"].includes(previous.category)
+      ? 1300
+      : 800
+  };
+  room.musicSelections.set(playerId, selection);
+  return selection;
+}
+
 function broadcastPlayers(roomCode) {
   const room = rooms.get(roomCode);
   if (!room) {
@@ -498,14 +653,13 @@ function broadcastServerUpdate(roomCode) {
     return;
   }
 
-  const message = JSON.stringify({
-    type: "server-update",
-    gameState: room.gameState.public
-  });
-
   for (const client of wss.clients) {
     if (client.roomCode === roomCode && client.readyState === WebSocket.OPEN) {
-      client.send(message);
+      client.send(JSON.stringify({
+        type: "server-update",
+        gameState: room.gameState.public,
+        music: getRoomMusic(room, client.playerId)
+      }));
     }
   }
 

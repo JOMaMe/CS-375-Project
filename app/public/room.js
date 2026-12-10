@@ -46,27 +46,21 @@ let privateView = null;
 let lastEventSeq = 0;
 let announcementTimer = null;
 const music = createMusicPlayer();
-const battleIntroMs = 1300;
-
-music.play("title");
 
 const isBattlePhase = (phase) => phase === "battle" || phase === "finale";
 const findCharacter = (gameState, playerId) =>
   gameState?.characters?.find((character) => character.playerId === playerId);
 const isOut = (entity) => !entity || entity.downed || entity.hp <= 0;
 
-function battleMusic(gameState) {
-  if (gameState.phase === "finale") return "finalBoss";
-  return gameState.battle?.boss ? "boss" : "battle";
-}
-
-function exploreMusic(gameState) {
-  if (privateView) return "imposter1";
-  return gameState?.part === 2 ? "evil" : "overworld";
-}
-
-function playExploreMusic() {
-  music.play(exploreMusic(prevGameState));
+function playRoomMusic(selection) {
+  if (!selection?.src) return;
+  music.playFile(selection.src, {
+    mode: selection.mode,
+    fadeOutMs: selection.fadeOutMs,
+    onEnd: selection.advanceOnEnd
+      ? () => send({ type: "next-music", currentSrc: selection.src })
+      : undefined
+  });
 }
 
 roomCodeElement.textContent = roomCode ? roomCode.toUpperCase() : "";
@@ -132,15 +126,19 @@ function connect() {
       hasJoinedRoom = true;
       if (message.privateView) setPrivateView(message.privateView, false);
       if (message.status === 1) {
-        startGame(message.gameState);
+        startGame(message.gameState, message.music);
+      } else {
+        playRoomMusic(message.music);
       }
     } else if (message.type === "players") {
       renderPlayers(message.players);
     } else if (message.type === "game-started") {
-      startGame(message.gameState);
+      startGame(message.gameState, message.music);
     } else if (message.type === "server-update") {
-      if (prevGameState) update(message.gameState);
-      else startGame(message.gameState);
+      if (prevGameState) update(message.gameState, message.music);
+      else startGame(message.gameState, message.music);
+    } else if (message.type === "music-track") {
+      playRoomMusic(message.music);
     } else if (message.type === "private-update") {
       setPrivateView(message.view, true);
     } else if (message.type === "action-received") {
@@ -260,7 +258,6 @@ function setPrivateView(view, announceRole) {
     setTimeout(() => {
       announce("You have been turned. You are the IMPOSTER! Only you can see the full map. Lead the party astray, then defeat them at the exit.", 6000, "imposter");
     }, 3800);
-    if (prevGameState && !isBattlePhase(prevGameState.phase)) playExploreMusic();
   }
 }
 
@@ -309,10 +306,11 @@ function withScene(run) {
   });
 }
 
-function startGame(gameState) {
+function startGame(gameState, musicSelection) {
   gameWindow.prepend(connectionStatus);
   waitingRoom.hidden = true;
   gameWindow.hidden = false;
+  playRoomMusic(musicSelection);
 
   const mapElement = document.getElementById("map");
   updateMap(gameState).catch((error) => {
@@ -334,11 +332,8 @@ function startGame(gameState) {
   }
   if (isBattlePhase(gameState.phase)) {
     withScene((scene) => scene.showBattle(sceneState(gameState)));
-    music.play(battleMusic(gameState));
   } else if (gameState.phase === "gameover") {
     showGameOver(gameState);
-  } else {
-    music.play(exploreMusic(gameState));
   }
 
   lastEventSeq = gameState.event?.seq ?? 0;
@@ -346,7 +341,7 @@ function startGame(gameState) {
   renderAll(gameState);
 }
 
-function update(gameState) {
+function update(gameState, musicSelection) {
   const previous = prevGameState;
   const previousMap = previous.map;
   const nextMap = gameState.map;
@@ -372,12 +367,12 @@ function update(gameState) {
   }
 
   prevGameState = gameState;
+  playRoomMusic(musicSelection);
 
   const wasBattle = isBattlePhase(previous.phase);
   const isBattle = isBattlePhase(gameState.phase);
   if (!wasBattle && isBattle) {
     withScene((scene) => scene.playBattleTransition(sceneState(gameState)));
-    music.play(battleMusic(gameState), { fadeOutMs: battleIntroMs });
     if (gameState.phase === "finale") {
       const imposter = findCharacter(gameState, gameState.imposterId);
       announce(imposter?.playerId === id
@@ -386,7 +381,6 @@ function update(gameState) {
     }
   } else if (wasBattle && gameState.phase === "explore") {
     withScene((scene) => scene.playBattleExit());
-    music.play("clear", { onEnd: playExploreMusic });
   }
 
   if (previous.part !== 2 && gameState.part === 2) {
@@ -575,7 +569,6 @@ function showGameOver(gameState) {
     : "There was no imposter this run.";
   gameOver.hidden = false;
   roleBanner.hidden = true;
-  music.play(iWon ? "credits" : "gameOver");
 }
 
 // ---------------------------

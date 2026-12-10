@@ -21,6 +21,7 @@ function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 
   const resumeFadeMs = 150;
   let current = null;
   let blocked = null;
+  let lastFile = null;
   const lastPlayed = new Map();
 
   function takeResumePoint(category) {
@@ -146,6 +147,32 @@ function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 
     start(category, fadeOutMs, onEnd);
   }
 
+  function playFile(src, { mode = "loop", fadeOutMs = fadeMs, onEnd } = {}) {
+    if (typeof src !== "string" || !src) {
+      console.warn("Cannot play music without a file reference.");
+      return;
+    }
+    if (current?.file === src || (!current && lastFile === src)) return;
+    if (current) release(current, fadeOutMs);
+
+    const audio = new Audio(src);
+    audio.loop = mode === "loop";
+    audio.volume = 0;
+    const entry = { audio, file: src, fadeTimer: null, fadeInMs: fadeMs };
+    current = entry;
+    lastFile = src;
+
+    audio.addEventListener("ended", () => {
+      if (current !== entry) return;
+      current = null;
+      onEnd?.();
+    });
+    audio.addEventListener("error", () => {
+      if (audio.getAttribute("src")) console.warn(`Missing or unreadable track: ${audio.src}`);
+    });
+    attemptPlay(entry);
+  }
+
   function stop(fadeOutMs = fadeMs) {
     if (current) release(current, fadeOutMs);
     current = null;
@@ -159,5 +186,5 @@ function createMusicPlayer({ basePath = "assets/music/", volume = 0.5, fadeMs = 
   window.addEventListener("keydown", unlock);
   window.addEventListener("pagehide", saveResumePoint);
 
-  return { play, stop };
+  return { play, playFile, stop };
 }
