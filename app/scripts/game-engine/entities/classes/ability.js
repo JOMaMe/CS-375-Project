@@ -9,11 +9,15 @@ class Ability {
 
     get value() {
         if (this.values.length === 0) return 0;
-        return this.values[Math.min(this.level, this.values.length) - 1];
+        return this.values[Math.max(0, Math.min(this.level, this.values.length) - 1)];
+    }
+
+    get apCost() {
+        return this.item ? 0 : this.level * 10;
     }
 
     toJSON() {
-        return { ...this, value: this.value };
+        return { ...this, value: this.value, apCost: this.apCost };
     }
 }
 

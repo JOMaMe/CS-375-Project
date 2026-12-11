@@ -83,11 +83,11 @@ async function createGameScene(host, statusElement, selectionElement) {
     world.mask = sceneMask;
 
     characterLayer.eventMode = "passive";
-    const partyBaseY = 425;
+    const partyBaseY = 417;
     const exploreScale = 2;
     const battlePartyScale = 1.5;
     let partyScale = exploreScale;
-    const partySpriteOffsetY = 8;
+    const partySpriteOffsetY = 16;
     const hoverHeight = 16;
     const partySprites = new Map();
     const targetSprites = new Map();
@@ -102,6 +102,15 @@ async function createGameScene(host, statusElement, selectionElement) {
         .fill(0x000000)
         .rect(-width / 2 + 1, 1, (width - 2) * ratio, 4)
         .fill(color);
+    }
+
+    function drawApBar(bar, ap, maxAp, width = 70) {
+      const ratio = maxAp > 0 ? Math.max(0, Math.min(1, ap / maxAp)) : 0;
+      bar.clear()
+        .rect(-width / 2, 0, width, 6)
+        .fill(0x000000)
+        .rect(-width / 2 + 1, 1, (width - 2) * ratio, 4)
+        .fill(0x55aaff);
     }
 
     function clearTargetSelection() {
@@ -153,10 +162,12 @@ async function createGameScene(host, statusElement, selectionElement) {
       label.y = 1;
       const hpBar = new Graphics();
       hpBar.y = 18;
-      root.addChild(sprite, label, hpBar);
+      const apBar = new Graphics();
+      apBar.y = 26;
+      root.addChild(sprite, label, hpBar, apBar);
       root.y = partyBaseY;
       characterLayer.addChild(root);
-      return { root, sprite, label, hpBar, className: character.className };
+      return { root, sprite, label, hpBar, apBar, className: character.className };
     }
 
     function createLabel() {
@@ -218,6 +229,7 @@ async function createGameScene(host, statusElement, selectionElement) {
           (character.playerId === myId ? " (You)" : "");
         entry.label.style.fill = isActive ? 0xffcf70 : 0xffffff;
         drawHpBar(entry.hpBar, character.hp, character.maxHp);
+        drawApBar(entry.apBar, character.ap, character.maxAp);
         entry.root.alpha = character.downed ? 0.35 : 1;
       });
     };
@@ -373,10 +385,13 @@ async function createGameScene(host, statusElement, selectionElement) {
         label.y = -30;
         const hpBar = new Graphics();
         hpBar.y = -10;
+        const apBar = Number.isFinite(enemy.maxAp) ? new Graphics() : null;
+        if (apBar) apBar.y = -2;
         root.addChild(sprite, label, hpBar);
+        if (apBar) root.addChild(apBar);
         enemyLayer.addChild(root);
         registerTargetSprite(enemy.targetType ?? "enemy", enemy.id, sprite);
-        enemySprites.set(enemy.id, { root, sprite, label, hpBar });
+        enemySprites.set(enemy.id, { root, sprite, label, hpBar, apBar });
       });
       applyEnemyState(enemies);
       if (latestEnemies) applyEnemyState(latestEnemies);
@@ -388,6 +403,7 @@ async function createGameScene(host, statusElement, selectionElement) {
         if (!entry) continue;
         entry.label.text = enemy.label ?? enemy.name;
         drawHpBar(entry.hpBar, enemy.hp, enemy.maxHp, 90);
+        if (entry.apBar) drawApBar(entry.apBar, enemy.ap, enemy.maxAp, 90);
         const out = enemy.downed || enemy.hp <= 0;
         entry.root.alpha = out ? 0.2 : 1;
         if (entry.sprite instanceof AnimatedSprite) {

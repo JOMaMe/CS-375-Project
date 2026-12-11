@@ -42,6 +42,7 @@ function startExploration(roomState) {
         index: 0,
         currentId: pub.characters[0]?.playerId ?? null
     };
+    regenerateAllCharactersAp(pub, 10);
     roomState.gameState.addLog("The party enters the dungeon. Find the key!");
 }
 
@@ -152,6 +153,7 @@ function moveParty(roomState, playerId, target) {
     } else if (nextRoom.monsters.length > 0) {
         startBattle(gameState, nextRoom, playerId);
     } else {
+        regenerateAllCharactersAp(pub, 10);
         gameState.addLog("The party enters an empty room.");
         grantRewards(gameState, nextRoom, playerId);
     }
@@ -173,11 +175,18 @@ function advanceTurn(pub) {
     }
 }
 
+function regenerateAllCharactersAp(pub, amount) {
+    for (const character of pub.characters) {
+        character.regenerateAp(amount);
+    }
+}
+
 function restoreNavigator(pub) {
     const navigatorId = pub.turn.order[pub.turn.index];
     const navigator = pub.characters.find((character) => character.playerId === navigatorId);
     pub.turn.currentId = navigatorId;
     if (!navigator || navigator.downed) advanceTurn(pub);
+    regenerateAllCharactersAp(pub, 10);
 }
 
 function grantRewards(gameState, room, playerId) {
@@ -248,6 +257,7 @@ function advanceBattleTurn(pub) {
             pub.battle.current = { type: order[index].type, id: order[index].id };
             pub.turn.currentId = order[index].id;
             entity.defending = false;
+            if (order[index].type === "character") entity.regenerateAp(2);
             return;
         }
     }
@@ -316,6 +326,10 @@ function resolveAction(roomState, playerInput) {
     if (!actor || isOut(actor)) {
         return { ok: false, error: "You are downed and cannot act" };
     }
+    const apCost = action.apCost;
+    if (actor.ap < apCost) {
+        return { ok: false, error: `Not enough AP: ${action.name} costs ${apCost}` };
+    }
     const actorSide = sideOf(pub, actorRef);
 
     const targetRefs = playerInput.targets.map(({ type, id }) => ({ type, id }));
@@ -383,6 +397,7 @@ function resolveAction(roomState, playerInput) {
         return { ok: false, error: `Unknown action effect: ${action.effect}` };
     }
 
+    actor.spendAp(apCost);
     if (action.item) {
         actor.itemsList = actor.itemsList.filter((item) => item.id !== action.id);
     }

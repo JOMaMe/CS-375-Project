@@ -13,8 +13,12 @@ class Character extends Entity {
     this.className = className;
     this.level = level;
     this.xp = xp;
+    this.maxAp = 30;
+    this.ap = 30;
     this.basicAction = new Ability("Attack", [10], 1, "damage");
+    this.basicAction.level = 0;
     this.defendAction = new Ability("Defend", [], 0, "defend");
+    this.defendAction.level = 0;
     this.unlockedAbilities = [];
     this.abilities = [];
     this.itemsList = [createItem("Revive Scroll")];
@@ -33,6 +37,9 @@ class Character extends Entity {
     if (this.level > 1) {
       this.maxHp += 5;
       this.hp = this.downed ? this.hp : Math.min(this.maxHp, this.hp + 5);
+      const apIncrease = Math.round(this.maxAp * 0.2);
+      this.maxAp += apIncrease;
+      this.ap = Math.min(this.maxAp, this.ap + apIncrease);
       this.attack += 2;
     }
     if (
@@ -45,6 +52,16 @@ class Character extends Entity {
     for (const ability of [...this.unlockedAbilities, ...this.abilities]) {
       ability.level = tier;
     }
+  }
+
+  regenerateAp(amount) {
+    this.ap = Math.min(this.maxAp, this.ap + amount);
+  }
+
+  spendAp(amount) {
+    if (this.ap < amount) return false;
+    this.ap -= amount;
+    return true;
   }
 
   addXp(value) {

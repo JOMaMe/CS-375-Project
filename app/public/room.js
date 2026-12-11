@@ -283,6 +283,8 @@ function sceneEnemies(gameState) {
       label: `IMPOSTER ${imposter.label ?? imposter.className} Lv${imposter.level}`,
       hp: imposter.hp,
       maxHp: imposter.maxHp,
+      ap: imposter.ap,
+      maxAp: imposter.maxAp,
       downed: imposter.downed,
       targetType: "character"
     }];
@@ -469,9 +471,10 @@ function renderActionButtons(gameState) {
   actionButtons.forEach((button, index) => {
     const action = actions[index] ?? null;
     if (action) {
+      const apCost = action.apCost ?? 10 * (action.level ?? 1);
       button.textContent = action.name;
-      button.title = describe(action);
-      button.disabled = !allowed;
+      button.title = `${describe(action)} · ${apCost} AP`;
+      button.disabled = !allowed || character.ap < apCost;
       button.action = action;
       return;
     }
@@ -495,7 +498,7 @@ function renderHero(gameState) {
   }
   const xpText = me.nextLevelXp ? `XP ${me.xp}/${me.nextLevelXp}` : `XP ${me.xp} (max)`;
   heroStats.textContent =
-    `P${me.slot} ${me.className} · Lv ${me.level} · HP ${me.hp}/${me.maxHp} · ATK ${me.attack + (me.tempAttack ?? 0)} · ${xpText}`;
+    `P${me.slot} ${me.className} · Lv ${me.level} · HP ${me.hp}/${me.maxHp} · AP ${me.ap}/${me.maxAp} · ATK ${me.attack + (me.tempAttack ?? 0)} · ${xpText}`;
 
   const allowed = canAct(gameState);
   const buttons = (me.itemsList ?? []).map((item) => {
