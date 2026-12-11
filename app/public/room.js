@@ -14,6 +14,9 @@ const turnOrder = document.getElementById("turn-order");
 const roleBanner = document.getElementById("role-banner");
 const announcement = document.getElementById("announcement");
 const gameOver = document.getElementById("game-over");
+const victory = document.getElementById("victory");
+const victorySummary = document.getElementById("victory-summary");
+const continueAfterVictoryButton = document.getElementById("continue-after-victory");
 const debugButtons = {
   endBattle: document.getElementById("debug-end-battle"),
   skipKey: document.getElementById("debug-skip-key"),
@@ -38,6 +41,7 @@ const EFFECT_DESCRIPTIONS = {
 };
 
 let id = "";
+let hostId = "";
 let hasJoinedRoom = false;
 let scenePromise;
 let mapPromise;
@@ -46,6 +50,7 @@ let privateView = null;
 let lastEventSeq = 0;
 let announcementTimer = null;
 let connectionStatusInterval = null;
+let victoryMessages = [];
 const music = createMusicPlayer();
 
 const isBattlePhase = (phase) => phase === "battle" || phase === "finale";
@@ -118,6 +123,7 @@ function connect() {
       const wasReconnecting = hasJoinedRoom;
 
       id = message.playerId;
+      hostId = message.host;
       retryAttempt = 0;
 
       const isHost = message.host === id;
@@ -161,6 +167,7 @@ function connect() {
         renderTurn(prevGameState);
       }
       Object.values(debugButtons).forEach((button) => { button.disabled = false; });
+      continueAfterVictoryButton.disabled = false;
     }
   });
 
@@ -197,6 +204,12 @@ returnToMenuButton.addEventListener("click", () => {
 });
 document.getElementById("game-over-menu").addEventListener("click", () => {
   window.location.href = "/";
+});
+
+continueAfterVictoryButton.addEventListener("click", () => {
+  if (send({ type: "continue-after-victory" })) {
+    continueAfterVictoryButton.disabled = true;
+  }
 });
 
 function renderPlayers(players) {
@@ -344,6 +357,9 @@ function startGame(gameState, musicSelection) {
   } else if (gameState.phase === "gameover") {
     showGameOver(gameState);
   }
+  if (gameState.battle?.pendingVictory) {
+    victoryMessages = (gameState.log ?? []).filter(isVictoryRewardMessage);
+  }
 
   lastEventSeq = gameState.event?.seq ?? 0;
   prevGameState = gameState;
@@ -380,6 +396,12 @@ function update(gameState, musicSelection) {
 
   const wasBattle = isBattlePhase(previous.phase);
   const isBattle = isBattlePhase(gameState.phase);
+  const victoryStarted = !previous.battle?.pendingVictory && gameState.battle?.pendingVictory;
+  if (victoryStarted) {
+    victoryMessages = newLogMessages(previous.log, gameState.log);
+  } else if (!gameState.battle?.pendingVictory) {
+    victoryMessages = [];
+  }
   if (!wasBattle && isBattle) {
     withScene((scene) => scene.playBattleTransition(sceneState(gameState)));
     if (gameState.phase === "finale") {
@@ -416,7 +438,39 @@ function renderAll(gameState) {
   renderHero(gameState);
   renderTurnOrder(gameState);
   renderDebug(gameState);
+  renderVictory(gameState);
   roleBanner.hidden = !privateView || gameState.phase === "gameover";
+}
+
+function renderVictory(gameState) {
+  const pendingVictory = gameState.phase === "battle" && gameState.battle?.pendingVictory;
+  victory.hidden = !pendingVictory;
+  victorySummary.replaceChildren(...victoryMessages.map((message) => {
+    const item = document.createElement("li");
+    item.textContent = message;
+    return item;
+  }));
+  continueAfterVictoryButton.hidden = !pendingVictory || hostId !== id;
+  continueAfterVictoryButton.disabled = false;
+}
+
+function newLogMessages(previousLog, nextLog) {
+  const previous = previousLog ?? [];
+  const next = nextLog ?? [];
+  let overlap = 0;
+  for (let size = Math.min(previous.length, next.length); size > 0; size--) {
+    if (previous.slice(-size).every((message, index) => message === next[index])) {
+      overlap = size;
+      break;
+    }
+  }
+  return next.slice(overlap).filter(isVictoryRewardMessage);
+}
+
+function isVictoryRewardMessage(message) {
+  return message.includes("Each standing hero earns")
+    || message.includes("reached level")
+    || message.includes("found a");
 }
 
 function renderTurn(gameState) {

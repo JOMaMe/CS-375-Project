@@ -42,6 +42,7 @@ const {
   moveParty,
   getPrivateView,
   debugEndBattle,
+  completeVictory,
   debugSkipToKey,
   debugSkipToFinale
 } = require("./scripts/game-engine/game-engine");
@@ -60,6 +61,7 @@ const musicLibrary = {
   battle: { tracks: ["Battle1", "Battle2", "Battle3", "Battle4"], mode: "loop" },
   boss: { tracks: ["Boss1", "Boss2", "Boss3"], mode: "loop" },
   clear: { tracks: ["Clear"], mode: "once" },
+  victory: { tracks: ["Clear"], mode: "once" },
   finalBoss: { tracks: ["Final Boss"], mode: "loop" },
   imposter1: { tracks: ["Imposter1"], mode: "loop" },
   evil: { tracks: ["Evil1", "Evil2"], mode: "loop" },
@@ -73,6 +75,7 @@ const messageHandlers = new Map([
   ["next-music", handleNextMusic],
   ["move", handleMove],
   ["action", handleAction],
+  ["continue-after-victory", handleContinueAfterVictory],
   ["debug-end-battle", (socket) => handleDebug(socket, debugEndBattle)],
   ["debug-skip-to-key", (socket) => handleDebug(socket, debugSkipToKey)],
   ["debug-skip-to-finale", (socket) => handleDebug(socket, debugSkipToFinale)]
@@ -457,6 +460,26 @@ function handleAction(socket, message) {
   }));
 }
 
+function handleContinueAfterVictory(socket) {
+  const room = rooms.get(socket.roomCode);
+  if (!room || room.status !== 1 || !room.gameState) {
+    socket.send(JSON.stringify({ type: "error", message: "The game has not started" }));
+    return;
+  }
+  if (socket.playerId !== room.host) {
+    socket.send(JSON.stringify({ type: "error", message: "Only the host can continue after victory" }));
+    return;
+  }
+
+  const result = completeVictory(room);
+  if (!result.ok) {
+    socket.send(JSON.stringify({ type: "error", message: result.error }));
+    return;
+  }
+
+  broadcastServerUpdate(socket.roomCode);
+}
+
 function handleDebug(socket, debugAction) {
   const room = rooms.get(socket.roomCode);
   if (!room || room.status !== 1 || !room.gameState) {
@@ -551,7 +574,9 @@ function getRoomMusic(room, playerId, { advance = false } = {}) {
   } else if (gameState.phase === "finale") {
     category = "finalBoss";
   } else if (gameState.phase === "battle") {
-    category = gameState.battle?.boss ? "boss" : "battle";
+    category = gameState.battle?.pendingVictory
+      ? "victory"
+      : gameState.battle?.boss ? "boss" : "battle";
   } else if (gameState.part === 2) {
     category = "evil";
   } else {

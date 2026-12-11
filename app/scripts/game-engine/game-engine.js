@@ -275,6 +275,7 @@ function startBattle(gameState, room, enteredBy) {
         boss: Boolean(bossMonster),
         finale: false,
         enteredBy,
+        pendingVictory: false,
         background: bossMonster
             ? BOSS_BACKGROUNDS[bossMonster.name]
             : BATTLE_BACKGROUNDS[Math.floor(Math.random() * BATTLE_BACKGROUNDS.length)],
@@ -444,7 +445,8 @@ function runEnemyTurn(roomState) {
 }
 
 function checkBattleEnd(roomState) {
-    const pub = roomState.gameState.public;
+    const gameState = roomState.gameState;
+    const pub = gameState.public;
     if (pub.phase === "finale") {
         const imposter = pub.characters.find((character) => character.playerId === pub.imposterId);
         if (!imposter || isOut(imposter)) {
@@ -463,10 +465,41 @@ function checkBattleEnd(roomState) {
         return true;
     }
     if (pub.enemies.length > 0 && pub.enemies.every(isOut)) {
-        endBattle(roomState, "victory");
+        prepareVictory(roomState);
+        pub.battle.pendingVictory = true;
+        pub.battle.current = null;
+        pub.turn.currentId = null;
         return true;
     }
     return false;
+}
+
+function prepareVictory(roomState) {
+    const gameState = roomState.gameState;
+    const { public: pub } = gameState;
+    const room = currentDungeonRoom(gameState);
+    const enteredBy = pub.battle.enteredBy;
+    const xp = room?.monsters.reduce((total, monster) => total + monster.xp, 0) ?? 0;
+
+    if (room) {
+        room.monsters = [];
+        gameState.addLog(`Each standing hero earns ${xp} XP.`);
+        for (const character of pub.characters) {
+            if (character.downed) continue;
+            if (character.addXp(xp) > 0) {
+                gameState.addLog(`${character.label} reached level ${character.level}!`);
+            }
+        }
+        grantRewards(gameState, room, enteredBy);
+    }
+}
+
+function completeVictory(roomState) {
+    const pub = roomState.gameState.public;
+    if (pub.phase !== "battle" || !pub.battle?.pendingVictory) {
+        return { ok: false, error: "There is no pending victory" };
+    }
+    return endBattle(roomState, "victory");
 }
 
 function endBattle(roomState, outcome) {
@@ -477,19 +510,7 @@ function endBattle(roomState, outcome) {
     }
 
     const room = currentDungeonRoom(gameState);
-    const enteredBy = pub.battle.enteredBy;
-    if (outcome === "victory" && room) {
-        const xp = room.monsters.reduce((total, monster) => total + monster.xp, 0);
-        room.monsters = [];
-        gameState.addLog(`Victory! Each standing hero earns ${xp} XP.`);
-        for (const character of pub.characters) {
-            if (character.downed) continue;
-            if (character.addXp(xp) > 0) {
-                gameState.addLog(`${character.label} reached level ${character.level}!`);
-            }
-        }
-        grantRewards(gameState, room, enteredBy);
-    } else {
+    if (outcome !== "victory") {
         gameState.addLog("The battle ends.");
     }
 
@@ -616,7 +637,11 @@ function debugEndBattle(roomState) {
         checkBattleEnd(roomState);
         return { ok: true };
     }
-    return endBattle(roomState, "victory");
+    for (const enemy of pub.enemies) {
+        enemy.takeDamage(enemy.hp);
+    }
+    checkBattleEnd(roomState);
+    return { ok: true };
 }
 
 function debugSkipToKey(roomState) {
@@ -665,6 +690,7 @@ module.exports = {
     isEnemyTurn,
     moveParty,
     endBattle,
+    completeVictory,
     getPrivateView,
     debugEndBattle,
     debugSkipToKey,
