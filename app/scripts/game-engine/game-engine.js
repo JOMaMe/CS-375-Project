@@ -585,6 +585,11 @@ function getPrivateView(roomState, playerId) {
             rooms.push({
                 position: { ...room.position },
                 part: room.part,
+                content: room.monsters.length > 0
+                    ? "E"
+                    : room.rewards.length > 0
+                        ? "L"
+                        : "",
                 neighbors: room.neighbors.map((neighbor) => ({ ...neighbor.position }))
             });
         }

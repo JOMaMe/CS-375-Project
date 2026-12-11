@@ -584,7 +584,7 @@ async function createGameScene(host, statusElement, selectionElement) {
 }
 
 async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
-  const { Application, Container, Sprite, Graphics, Texture } = PIXI;
+  const { Application, Container, Sprite, Graphics, Text, Texture } = PIXI;
   const columns = mapState?.dimensions?.width;
   const rows = mapState?.dimensions?.height;
   if (!Number.isInteger(columns) || columns < 1 || !Number.isInteger(rows) || rows < 1) {
@@ -614,6 +614,9 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     const selectionOutline = new Graphics();
     selectionOutline.visible = false;
     selectionOutline.eventMode = "none";
+    const secretRoomLabels = new Container();
+    secretRoomLabels.eventMode = "none";
+    const secretRoomLabelsByKey = new Map();
     const navigationMarks = new Graphics();
     navigationMarks.eventMode = "none";
     const secretLines = new Graphics();
@@ -623,6 +626,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     let secretEndKey = null;
     let currentKey = null;
     let frontierKeys = new Set();
+    let discoveredKeys = new Set();
     let canSelect = false;
 
     function isSelectable(tile) {
@@ -683,7 +687,40 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
       secretRooms = fullMap?.rooms ?? [];
       secretKeys = new Set(secretRooms.map(({ position }) => `${position.row},${position.column}`));
       secretEndKey = fullMap?.endRoom ? `${fullMap.endRoom.row},${fullMap.endRoom.column}` : null;
+      for (const label of secretRoomLabels.removeChildren()) {
+        label.destroy();
+      }
+      secretRoomLabelsByKey.clear();
+      for (const room of secretRooms) {
+        if (room.content !== "E" && room.content !== "L") continue;
+        const key = `${room.position.row},${room.position.column}`;
+        const label = new Text({
+          text: room.content,
+          style: {
+            fontFamily: "system-ui, sans-serif",
+            fontSize: 14,
+            fontWeight: "bold",
+            fill: 0xffffff,
+            stroke: { color: 0x000000, width: 3 }
+          }
+        });
+        label.anchor.set(0.5);
+        label.eventMode = "none";
+        secretRoomLabels.addChild(label);
+        secretRoomLabelsByKey.set(key, label);
+      }
       drawSecretLines();
+      drawSecretRoomLabels();
+    }
+
+    function drawSecretRoomLabels() {
+      for (const [key, label] of secretRoomLabelsByKey) {
+        const tile = tileByPosition.get(key);
+        if (!tile) continue;
+        label.position.set(tile.x + tile.width / 2, tile.y + tile.height / 2);
+        label.style.fontSize = Math.max(9, Math.floor(tile.width * 0.48));
+        label.visible = !discoveredKeys.has(key);
+      }
     }
 
     function refreshNavigation() {
@@ -742,6 +779,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
     }
     app.stage.addChild(grid);
     app.stage.addChild(secretLines);
+    app.stage.addChild(secretRoomLabels);
     app.stage.addChild(navigationMarks);
     app.stage.addChild(selectionOutline);
     app.stage.eventMode = "static";
@@ -776,6 +814,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
           return `${position.row},${position.column}`;
         })
       );
+      discoveredKeys = discovered;
       const frontier = new Set(
         map.frontier.map((position) => {
           getTile(position);
@@ -798,6 +837,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
         tileColors.set(tile, color);
         updateTileTint(tile);
       }
+      drawSecretRoomLabels();
     }
 
     function updateMap(gameState) {
@@ -848,6 +888,7 @@ async function createMapGrid(host, mapState, onSelectRoom = () => {}) {
       }
       if (selectedTile) selectTile(selectedTile);
       drawSecretLines();
+      drawSecretRoomLabels();
       drawNavigation();
     }
 
